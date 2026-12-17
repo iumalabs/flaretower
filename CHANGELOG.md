@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.2](https://github.com/iumalabs/flaretower/compare/v1.16.1...v1.16.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* send telemetry to FlareTower's current FlightDeck project ([#541](https://github.com/iumalabs/flaretower/issues/541)) ([9c0a932](https://github.com/iumalabs/flaretower/commit/9c0a932b80739813eff12e5e96765fccc61d0989))
+
 ## [1.16.1](https://github.com/iumalabs/flaretower/compare/v1.16.0...v1.16.1) (2026-08-27)
 
 
