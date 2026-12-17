@@ -4,7 +4,7 @@ import { App } from "./App.tsx";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 
-// FlightDeck (iumalabs/flightdeck) integration test — real error/trace
+// FlightDeck (iumalabs/flightdeck) integration — real error/trace
 // reporting for FlareTower's own production deployment. The DSN is a
 // Sentry-protocol public key, meant to ship in client code (same as any
 // Sentry.io DSN) — no point routing it through a build var/secret, since
@@ -16,8 +16,7 @@ import "./styles/tokens.css";
 // server, never a production build) from ever sending telemetry.
 if (__APP_VERSION__) {
   Sentry.init({
-    dsn:
-      "https://c0bac7046fadd98f5ceaea515abb842f@flightdeck.iuma.dev/8d73d949-01f3-4328-b836-928fb44507c9",
+    dsn: "https://c16132edec8b7cf9e1fcae1560507bec@flightdeck.iuma.dev/8",
     environment: "production",
     release: __APP_VERSION__,
     integrations: [Sentry.browserTracingIntegration()],
