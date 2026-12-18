@@ -1,6 +1,7 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { withSentry } from "@sentry/cloudflare";
 import { Hono } from "hono";
+import manifest from "../../.release-please-manifest.json" with { type: "json" };
 import { monitoringOptions, reportApiError, reportJobFailure } from "../../worker/monitoring.ts";
 
 const SECRETS = [
@@ -12,7 +13,10 @@ const SECRETS = [
 ];
 
 // Runs a handler under the production options, with delivery replaced by a list.
-async function collect(use: (worker: ExportedHandler, ctx: ExecutionContext) => Promise<void>) {
+async function collect(
+  use: (worker: ExportedHandler, ctx: ExecutionContext) => Promise<void>,
+  ENVIRONMENT = "production",
+) {
   const sent: string[] = [];
   const pending: Promise<unknown>[] = [];
   const ctx = {
@@ -30,7 +34,7 @@ async function collect(use: (worker: ExportedHandler, ctx: ExecutionContext) => 
 
   const worker = withSentry(
     () => ({
-      ...monitoringOptions("1.2.3"),
+      ...monitoringOptions({ ENVIRONMENT }),
       transport: () => ({
         send: (envelope: unknown) => {
           sent.push(JSON.stringify(envelope));
@@ -82,7 +86,7 @@ Deno.test("an API error is reported without credentials, body or query, and answ
   assertEquals(sent.length, 1);
   assertStringIncludes(sent[0], "database is gone");
   assertStringIncludes(sent[0], "https://flaretower.example/api/boom");
-  assertStringIncludes(sent[0], "1.2.3");
+  assertStringIncludes(sent[0], `"release":"${manifest["."]}"`);
   for (const secret of SECRETS) assertEquals(sent[0].includes(secret), false, secret);
 });
 
@@ -102,4 +106,12 @@ Deno.test("a failed scheduled audit is reported under its name", async () => {
   assertEquals(sent.length, 1);
   assertStringIncludes(sent[0], "zone list unavailable");
   assertStringIncludes(sent[0], "dns scheduled run");
+});
+
+Deno.test("nothing is reported outside production", async () => {
+  const sent = await collect(async (worker, ctx) => {
+    const request = new Request("https://x.example/api/boom", { method: "POST" });
+    assertEquals((await worker.fetch!(request as never, {}, ctx)).status, 500);
+  }, "preview");
+  assertEquals(sent, []);
 });

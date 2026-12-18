@@ -18,6 +18,7 @@ interface Env {
   TEAM_DOMAIN: string;
   POLICY_AUD: string;
   CF_ACCOUNT_ID: string;
+  ENVIRONMENT: string;
   CF_API_TOKEN: string;
 }
 
@@ -136,8 +137,4 @@ const handler = {
   },
 } satisfies ExportedHandler<Env>;
 
-// Like the client (app/main.tsx), only a real release reports: the version is empty in local dev,
-// previews and feature-branch builds, which run the plain handler.
-export default __APP_VERSION__
-  ? withSentry<Env>(() => monitoringOptions(__APP_VERSION__), handler)
-  : handler;
+export default withSentry<Env>(monitoringOptions, handler);

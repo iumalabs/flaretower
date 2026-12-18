@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import type { CloudflareOptions } from "@sentry/cloudflare";
 import type { Context } from "hono";
+import manifest from "../.release-please-manifest.json" with { type: "json" };
 import { FLIGHTDECK_DSN } from "./flightdeck-dsn.ts";
 
 type MonitoringEvent = Parameters<NonNullable<CloudflareOptions["beforeSend"]>>[0];
@@ -17,11 +18,14 @@ export function stripRequestData(event: MonitoringEvent): MonitoringEvent {
   return event;
 }
 
-export function monitoringOptions(release: string): CloudflareOptions {
+// Wrangler bundles the deployed Worker itself, so Vite's __APP_VERSION__ does not exist here: the
+// environment comes from wrangler.jsonc and the version from the release manifest.
+export function monitoringOptions(env: { ENVIRONMENT: string }): CloudflareOptions {
   return {
     dsn: FLIGHTDECK_DSN,
+    enabled: env.ENVIRONMENT === "production",
     environment: "production",
-    release,
+    release: manifest["."],
     // Replaces the SDK's defaults, which also read headers, bodies, console output and outgoing
     // requests. Errors only: no tracing.
     defaultIntegrations: [
