@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { App } from "./App.tsx";
+import { FLIGHTDECK_DSN } from "../worker/flightdeck-dsn.ts";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 
@@ -16,7 +17,7 @@ import "./styles/tokens.css";
 // server, never a production build) from ever sending telemetry.
 if (__APP_VERSION__) {
   Sentry.init({
-    dsn: "https://c16132edec8b7cf9e1fcae1560507bec@flightdeck.iuma.dev/8",
+    dsn: FLIGHTDECK_DSN,
     environment: "production",
     release: __APP_VERSION__,
     integrations: [Sentry.browserTracingIntegration()],

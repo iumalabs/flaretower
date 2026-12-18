@@ -4,6 +4,8 @@
   // Verified against the wrangler version pinned in deno.json (T001 smoke
   // test). Bump deliberately when upgrading wrangler, not automatically.
   "compatibility_date": "2026-08-06",
+  // AsyncLocalStorage only, which @sentry/cloudflare needs to keep concurrent requests apart.
+  "compatibility_flags": ["nodejs_als"],
 
   // Non-negotiable (constitution Principle VII) — FlareTower must never be
   // reachable on a *.workers.dev URL.
@@ -70,7 +72,9 @@
         // for the API token itself.
         "TEAM_DOMAIN": "https://yugai.cloudflareaccess.com",
         "POLICY_AUD": "9f35b7e90bd62403706d6f14ca10868bcf065a18c10433acd8c4c24aea997d1d",
-        "CF_ACCOUNT_ID": "8b655d0dde6d223b9ce11116a014973a"
+        "CF_ACCOUNT_ID": "8b655d0dde6d223b9ce11116a014973a",
+        // Only "production" reports errors to FlightDeck (worker/monitoring.ts).
+        "ENVIRONMENT": "production"
       },
       "secrets": {
         // Declared here for validation/type-generation only (constitution
@@ -119,7 +123,8 @@
       "vars": {
         "TEAM_DOMAIN": "https://yugai.cloudflareaccess.com",
         "POLICY_AUD": "9f35b7e90bd62403706d6f14ca10868bcf065a18c10433acd8c4c24aea997d1d",
-        "CF_ACCOUNT_ID": "8b655d0dde6d223b9ce11116a014973a"
+        "CF_ACCOUNT_ID": "8b655d0dde6d223b9ce11116a014973a",
+        "ENVIRONMENT": "preview"
       },
       "secrets": {
         "required": ["CF_API_TOKEN"]

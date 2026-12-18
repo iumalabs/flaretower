@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { withSentry } from "@sentry/cloudflare";
 import { accessAuth, type AccessIdentity } from "./auth/access-jwt.ts";
 import { exposureRoutes, runEvaluation } from "./modules/workers-access-exposure/routes.ts";
 import { workersDashboardRoutes } from "./modules/workers-dashboard/routes.ts";
@@ -9,6 +10,7 @@ import { runStorageEvaluation, storageRoutes } from "./modules/storage/routes.ts
 import { runSecurityEvaluation, securityRoutes } from "./modules/security/routes.ts";
 import { auditRoutes, runAuditDigest } from "./modules/audit/routes.ts";
 import { identityRoutes } from "./modules/identity/routes.ts";
+import { monitoringOptions, reportApiError, reportJobFailure } from "./monitoring.ts";
 
 interface Env {
   ASSETS: Fetcher;
@@ -16,10 +18,13 @@ interface Env {
   TEAM_DOMAIN: string;
   POLICY_AUD: string;
   CF_ACCOUNT_ID: string;
+  ENVIRONMENT: string;
   CF_API_TOKEN: string;
 }
 
 const app = new Hono<{ Bindings: Env; Variables: { identity: AccessIdentity } }>();
+
+app.onError(reportApiError);
 
 // Every /api/* route is gated by Access JWT validation (constitution
 // Principle II) before it reaches any module's router.
@@ -38,7 +43,7 @@ app.route("/api/security", securityRoutes);
 app.route("/api/audit", auditRoutes);
 app.route("/api/identity", identityRoutes);
 
-export default {
+const handler = {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
@@ -60,9 +65,7 @@ export default {
           `exposure scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
         );
       }).catch((err: unknown) => {
-        console.error(
-          `exposure scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("exposure scheduled run", err);
       }),
     );
 
@@ -72,9 +75,7 @@ export default {
           `dns scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
         );
       }).catch((err: unknown) => {
-        console.error(
-          `dns scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("dns scheduled run", err);
       }),
     );
 
@@ -86,9 +87,7 @@ export default {
           );
         },
       ).catch((err: unknown) => {
-        console.error(
-          `zero-trust scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("zero-trust scheduled run", err);
       }),
     );
 
@@ -98,9 +97,7 @@ export default {
           `pages scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
         );
       }).catch((err: unknown) => {
-        console.error(
-          `pages scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("pages scheduled run", err);
       }),
     );
 
@@ -112,9 +109,7 @@ export default {
           );
         },
       ).catch((err: unknown) => {
-        console.error(
-          `storage scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("storage scheduled run", err);
       }),
     );
 
@@ -126,9 +121,7 @@ export default {
           );
         },
       ).catch((err: unknown) => {
-        console.error(
-          `security scheduled run failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("security scheduled run", err);
       }),
     );
 
@@ -138,10 +131,10 @@ export default {
           `audit digest (cron ${controller.cron}): ${changeCount} change(s) in the last 24h`,
         );
       }).catch((err: unknown) => {
-        console.error(
-          `audit digest failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        reportJobFailure("audit digest", err);
       }),
     );
   },
 } satisfies ExportedHandler<Env>;
+
+export default withSentry<Env>(monitoringOptions, handler);
