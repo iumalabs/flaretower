@@ -52,88 +52,45 @@ const handler = {
     return env.ASSETS.fetch(request);
   },
 
-  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    // One shared Cron Trigger entry point drives every module's scheduled
-    // audit (constitution Principle III) — each module calls the exact
-    // same evaluation function its own interactive POST /evaluate route
-    // does. Each module's evaluation is awaited independently (separate
-    // waitUntil + catch) so a failure in one module's Cloudflare API calls
-    // doesn't prevent another module's scheduled audit from running.
-    ctx.waitUntil(
-      runEvaluation(env, "scheduled").then(({ runId, newAlertCount, resolvedAlertCount }) => {
-        console.log(
-          `exposure scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-        );
-      }).catch((err: unknown) => {
-        reportJobFailure("exposure scheduled run", err);
-      }),
-    );
+  // One shared Cron Trigger entry point drives every module's scheduled audit (constitution
+  // Principle III): each job calls the same evaluation function its module's interactive
+  // POST /evaluate route does. The handler waits for them itself rather than passing them to
+  // ctx.waitUntil(), which Cloudflare cancels 30 seconds after the handler returns, without an
+  // exception (issue #546); a cron handler that is still running gets 15 minutes.
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    // Failures are caught per job, so one module's Cloudflare API trouble doesn't stop another's.
+    const run = async (job: string, evaluate: () => Promise<string>): Promise<void> => {
+      try {
+        console.log(`${job} (cron ${controller.cron}): ${await evaluate()}`);
+      } catch (err) {
+        reportJobFailure(job, err);
+      }
+    };
+    const audit = (
+      module: string,
+      evaluate: (
+        env: Env,
+        trigger: "scheduled",
+      ) => Promise<{ runId: string; newAlertCount: number; resolvedAlertCount: number }>,
+    ) =>
+      run(`${module} scheduled run`, async () => {
+        const { runId, newAlertCount, resolvedAlertCount } = await evaluate(env, "scheduled");
+        return `${runId}, ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`;
+      });
 
-    ctx.waitUntil(
-      runDnsEvaluation(env, "scheduled").then(({ runId, newAlertCount, resolvedAlertCount }) => {
-        console.log(
-          `dns scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-        );
-      }).catch((err: unknown) => {
-        reportJobFailure("dns scheduled run", err);
-      }),
-    );
-
-    ctx.waitUntil(
-      runZeroTrustEvaluation(env, "scheduled").then(
-        ({ runId, newAlertCount, resolvedAlertCount }) => {
-          console.log(
-            `zero-trust scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-          );
-        },
-      ).catch((err: unknown) => {
-        reportJobFailure("zero-trust scheduled run", err);
-      }),
-    );
-
-    ctx.waitUntil(
-      runPagesEvaluation(env, "scheduled").then(({ runId, newAlertCount, resolvedAlertCount }) => {
-        console.log(
-          `pages scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-        );
-      }).catch((err: unknown) => {
-        reportJobFailure("pages scheduled run", err);
-      }),
-    );
-
-    ctx.waitUntil(
-      runStorageEvaluation(env, "scheduled").then(
-        ({ runId, newAlertCount, resolvedAlertCount }) => {
-          console.log(
-            `storage scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-          );
-        },
-      ).catch((err: unknown) => {
-        reportJobFailure("storage scheduled run", err);
-      }),
-    );
-
-    ctx.waitUntil(
-      runSecurityEvaluation(env, "scheduled").then(
-        ({ runId, newAlertCount, resolvedAlertCount }) => {
-          console.log(
-            `security scheduled run ${runId} (cron ${controller.cron}): ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`,
-          );
-        },
-      ).catch((err: unknown) => {
-        reportJobFailure("security scheduled run", err);
-      }),
-    );
-
-    ctx.waitUntil(
-      runAuditDigest(env, "scheduled").then(({ changeCount }) => {
-        console.log(
-          `audit digest (cron ${controller.cron}): ${changeCount} change(s) in the last 24h`,
-        );
-      }).catch((err: unknown) => {
-        reportJobFailure("audit digest", err);
-      }),
-    );
+    await Promise.all([
+      audit("exposure", runEvaluation),
+      audit("dns", runDnsEvaluation),
+      audit("zero-trust", runZeroTrustEvaluation),
+      audit("pages", runPagesEvaluation),
+      audit("storage", runStorageEvaluation),
+      audit("security", runSecurityEvaluation),
+    ]);
+    // After the audits: it reads every table's history, and they share one database with it.
+    await run("audit digest", async () => {
+      const { changeCount } = await runAuditDigest(env, "scheduled");
+      return `${changeCount} change(s) in the last 24h`;
+    });
   },
 } satisfies ExportedHandler<Env>;
 
