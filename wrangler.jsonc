@@ -4,6 +4,8 @@
   // Verified against the wrangler version pinned in deno.json (T001 smoke
   // test). Bump deliberately when upgrading wrangler, not automatically.
   "compatibility_date": "2026-08-06",
+  // AsyncLocalStorage only, which @sentry/cloudflare needs to keep concurrent requests apart.
+  "compatibility_flags": ["nodejs_als"],
 
   // Non-negotiable (constitution Principle VII) — FlareTower must never be
   // reachable on a *.workers.dev URL.
