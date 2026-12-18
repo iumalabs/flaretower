@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/iumalabs/flaretower/compare/v1.16.2...v1.17.0) (2026-12-18)
+
+
+### Features
+
+* report server-side errors to FlightDeck ([#544](https://github.com/iumalabs/flaretower/issues/544)) ([11b22af](https://github.com/iumalabs/flaretower/commit/11b22afef1cb2bf54cfb38d7960dc8831b94656f))
+
 ## [1.16.2](https://github.com/iumalabs/flaretower/compare/v1.16.1...v1.16.2) (2026-12-17)
 
 
