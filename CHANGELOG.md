@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.1](https://github.com/iumalabs/flaretower/compare/v1.17.0...v1.17.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **audit:** let scheduled audits finish ([#547](https://github.com/iumalabs/flaretower/issues/547)) ([6e4b108](https://github.com/iumalabs/flaretower/commit/6e4b108b52daf7b3a5588ee1354ae85bbf1b1fd0))
+* **security:** read Bot Fight Mode from the Bot Management API ([#549](https://github.com/iumalabs/flaretower/issues/549)) ([1bd1397](https://github.com/iumalabs/flaretower/commit/1bd1397fc327565b917ea70ad5cf1daf600a2554))
+
 ## [1.17.0](https://github.com/iumalabs/flaretower/compare/v1.16.2...v1.17.0) (2026-12-18)
 
 
