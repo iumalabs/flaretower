@@ -80,8 +80,9 @@ const TOKEN_SCOPES: { scope: string; module: string; why: string }[] = [
   {
     scope: "Zone Settings Read",
     module: "Security Posture",
-    why: "Read Bot Fight Mode, Always Use HTTPS, and Minimum TLS Version",
+    why: "Read Always Use HTTPS and Minimum TLS Version",
   },
+  { scope: "Bot Management Read", module: "Security Posture", why: "Read Bot Fight Mode" },
   { scope: "Turnstile Read", module: "Security Posture", why: "List account Turnstile widgets" },
   {
     scope: "Account Analytics Read",
