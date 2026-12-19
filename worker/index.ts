@@ -55,8 +55,8 @@ const handler = {
   // One shared Cron Trigger entry point drives every module's scheduled audit (constitution
   // Principle III): each job calls the same evaluation function its module's interactive
   // POST /evaluate route does. The handler waits for them itself rather than passing them to
-  // ctx.waitUntil(), which Cloudflare cancels 30 seconds after the handler returns, without an
-  // exception (issue #546); a cron handler that is still running gets 15 minutes.
+  // ctx.waitUntil() (issue #546): the Sentry SDK closes 2 seconds after the handler returns, so a
+  // later failure would never be reported, and Cloudflare cancels what is left after 30 seconds.
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     // Failures are caught per job, so one module's Cloudflare API trouble doesn't stop another's.
     const run = async (job: string, evaluate: () => Promise<string>): Promise<void> => {
