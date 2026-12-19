@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/cloudflare";
 import type { CloudflareOptions } from "@sentry/cloudflare";
 import type { Context } from "hono";
 import manifest from "../.release-please-manifest.json" with { type: "json" };
+import type { UnfinishedCheck } from "./modules/audit/unfinished.ts";
 import { FLIGHTDECK_DSN } from "./flightdeck-dsn.ts";
 
 type MonitoringEvent = Parameters<NonNullable<CloudflareOptions["beforeSend"]>>[0];
@@ -54,4 +55,18 @@ export function reportApiError(err: Error, c: Context): Response {
 export function reportJobFailure(job: string, err: unknown): void {
   console.error(`${job} failed: ${err instanceof Error ? err.message : String(err)}`);
   Sentry.captureException(err, { tags: { job } });
+}
+
+// Grouped by module and the kinds of check affected: the same trouble stays one issue however often
+// it repeats, and another check failing in that module opens a new one.
+export function reportUnfinishedChecks(module: string, checks: readonly UnfinishedCheck[]): void {
+  if (checks.length === 0) return;
+  const details = checks.map(({ kind, count, reason }) => `${kind} (${count}): ${reason}`);
+  const message = `${module} audit could not complete some checks. ${details.join("; ")}`;
+  console.error(message);
+  Sentry.captureMessage(message, {
+    level: "warning",
+    fingerprint: ["unfinished-checks", module, ...checks.map(({ kind }) => kind)],
+    tags: { job: `${module} scheduled run` },
+  });
 }
