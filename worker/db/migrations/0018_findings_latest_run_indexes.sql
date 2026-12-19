@@ -1,0 +1,37 @@
+-- issue #546: every module finds its latest run with "ORDER BY evaluated_at DESC LIMIT 1" and then
+-- reads that run's rows by run_id. Without these indexes both steps scan the table's full history,
+-- which grows every hour.
+CREATE INDEX idx_exposure_findings_evaluated_at ON exposure_findings(evaluated_at);
+CREATE INDEX idx_exposure_findings_run_id ON exposure_findings(run_id);
+CREATE INDEX idx_dns_findings_evaluated_at ON dns_findings(evaluated_at);
+CREATE INDEX idx_dns_findings_run_id ON dns_findings(run_id);
+CREATE INDEX idx_zt_app_findings_evaluated_at ON zt_app_findings(evaluated_at);
+CREATE INDEX idx_zt_app_findings_run_id ON zt_app_findings(run_id);
+CREATE INDEX idx_zt_token_findings_evaluated_at ON zt_token_findings(evaluated_at);
+CREATE INDEX idx_zt_token_findings_run_id ON zt_token_findings(run_id);
+CREATE INDEX idx_pages_domain_findings_evaluated_at ON pages_domain_findings(evaluated_at);
+CREATE INDEX idx_pages_domain_findings_run_id ON pages_domain_findings(run_id);
+CREATE INDEX idx_pages_subdomain_findings_evaluated_at ON pages_subdomain_findings(evaluated_at);
+CREATE INDEX idx_pages_subdomain_findings_run_id ON pages_subdomain_findings(run_id);
+CREATE INDEX idx_pages_deployment_findings_evaluated_at ON pages_deployment_findings(evaluated_at);
+CREATE INDEX idx_pages_deployment_findings_run_id ON pages_deployment_findings(run_id);
+CREATE INDEX idx_r2_bucket_findings_evaluated_at ON r2_bucket_findings(evaluated_at);
+CREATE INDEX idx_r2_bucket_findings_run_id ON r2_bucket_findings(run_id);
+CREATE INDEX idx_kv_namespace_findings_evaluated_at ON kv_namespace_findings(evaluated_at);
+CREATE INDEX idx_kv_namespace_findings_run_id ON kv_namespace_findings(run_id);
+CREATE INDEX idx_d1_database_findings_evaluated_at ON d1_database_findings(evaluated_at);
+CREATE INDEX idx_d1_database_findings_run_id ON d1_database_findings(run_id);
+CREATE INDEX idx_ssl_tls_findings_evaluated_at ON ssl_tls_findings(evaluated_at);
+CREATE INDEX idx_ssl_tls_findings_run_id ON ssl_tls_findings(run_id);
+CREATE INDEX idx_dnssec_findings_evaluated_at ON dnssec_findings(evaluated_at);
+CREATE INDEX idx_dnssec_findings_run_id ON dnssec_findings(run_id);
+CREATE INDEX idx_waf_findings_evaluated_at ON waf_findings(evaluated_at);
+CREATE INDEX idx_waf_findings_run_id ON waf_findings(run_id);
+CREATE INDEX idx_rate_limiting_findings_evaluated_at ON rate_limiting_findings(evaluated_at);
+CREATE INDEX idx_rate_limiting_findings_run_id ON rate_limiting_findings(run_id);
+CREATE INDEX idx_bot_fight_mode_findings_evaluated_at ON bot_fight_mode_findings(evaluated_at);
+CREATE INDEX idx_bot_fight_mode_findings_run_id ON bot_fight_mode_findings(run_id);
+CREATE INDEX idx_always_https_findings_evaluated_at ON always_https_findings(evaluated_at);
+CREATE INDEX idx_always_https_findings_run_id ON always_https_findings(run_id);
+CREATE INDEX idx_min_tls_findings_evaluated_at ON min_tls_findings(evaluated_at);
+CREATE INDEX idx_min_tls_findings_run_id ON min_tls_findings(run_id);
