@@ -173,8 +173,8 @@ export async function getZoneSslSetting(
 
 // specs/017-security-dashboard research.md §3 — the same generic
 // per-setting endpoint as getZoneSslSetting() above, parameterized by
-// setting id (bot_fight_mode | always_use_https | min_tls_version all
-// return the same { value } shape).
+// setting id (always_use_https | min_tls_version return the same { value }
+// shape).
 export async function getZoneSetting(
   creds: CloudflareSecurityCredentials,
   zoneId: string,
@@ -187,6 +187,32 @@ export async function getZoneSetting(
     fetchImpl,
   );
   return setting.value;
+}
+
+interface RawBotManagement {
+  fight_mode?: boolean; // Free plan
+  sbfm_definitely_automated?: string; // Super Bot Fight Mode, Pro and up
+}
+
+// Not a zone setting: /settings/bot_fight_mode answers 1003 (issue #548).
+// Paid plans report Super Bot Fight Mode instead, which counts as on unless
+// it lets definitely automated traffic through.
+export async function getZoneBotFightMode(
+  creds: CloudflareSecurityCredentials,
+  zoneId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const config = await cfFetch<RawBotManagement>(
+    `/zones/${zoneId}/bot_management`,
+    creds,
+    fetchImpl,
+  );
+  const superMode = config.sbfm_definitely_automated;
+  if (config.fight_mode === undefined && superMode === undefined) {
+    throw new Error("Cloudflare reports no Bot Fight Mode state for this zone");
+  }
+  const on = config.fight_mode === true || (superMode !== undefined && superMode !== "allow");
+  return on ? "on" : "off";
 }
 
 export async function getZoneDnssecStatus(
@@ -299,7 +325,7 @@ async function fetchZoneSecuritySettings(
     getZoneHasEnabledRateLimitingRule(creds, zone.id, fetchImpl),
   ]);
   const [botFightModeResult, alwaysUseHttpsResult, minTlsVersionResult] = await Promise.allSettled([
-    getZoneSetting(creds, zone.id, "bot_fight_mode", fetchImpl),
+    getZoneBotFightMode(creds, zone.id, fetchImpl),
     getZoneSetting(creds, zone.id, "always_use_https", fetchImpl),
     getZoneSetting(creds, zone.id, "min_tls_version", fetchImpl),
   ]);

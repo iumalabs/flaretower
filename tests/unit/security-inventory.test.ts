@@ -1,6 +1,7 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import {
   buildSecurityInventory,
+  getZoneBotFightMode,
   getZoneCertificatePacks,
   getZoneCustomWafRules,
   getZoneDnssecStatus,
@@ -65,17 +66,22 @@ Deno.test("getZoneSslSetting - returns the raw mode value", async () => {
 
 // specs/017-security-dashboard research.md §3 — same generic per-setting
 // endpoint as getZoneSslSetting(), parameterized by setting id.
-Deno.test("getZoneSetting - returns the raw value for bot_fight_mode", async () => {
-  const fetchImpl = mockFetch([
-    [
-      "/settings/bot_fight_mode",
-      () => jsonResponse({ success: true, result: { value: "on" }, errors: [] }),
-    ],
-  ]);
+Deno.test("getZoneBotFightMode - reads both the free and the paid plans' shape", async () => {
+  const read = (result: unknown) =>
+    getZoneBotFightMode(
+      creds,
+      "zone-1",
+      mockFetch([[
+        "/zones/zone-1/bot_management",
+        () => jsonResponse({ success: true, result, errors: [] }),
+      ]]),
+    );
 
-  const value = await getZoneSetting(creds, "zone-1", "bot_fight_mode", fetchImpl);
-
-  assertEquals(value, "on");
+  assertEquals(await read({ fight_mode: true }), "on");
+  assertEquals(await read({ fight_mode: false }), "off");
+  assertEquals(await read({ sbfm_definitely_automated: "managed_challenge" }), "on");
+  assertEquals(await read({ sbfm_definitely_automated: "allow" }), "off");
+  await assertRejects(() => read({ enable_js: true }), Error, "no Bot Fight Mode state");
 });
 
 Deno.test("getZoneSetting - returns the raw value for min_tls_version", async () => {
