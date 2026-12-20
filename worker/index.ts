@@ -10,7 +10,13 @@ import { runStorageEvaluation, storageRoutes } from "./modules/storage/routes.ts
 import { runSecurityEvaluation, securityRoutes } from "./modules/security/routes.ts";
 import { auditRoutes, runAuditDigest } from "./modules/audit/routes.ts";
 import { identityRoutes } from "./modules/identity/routes.ts";
-import { monitoringOptions, reportApiError, reportJobFailure } from "./monitoring.ts";
+import { findUnfinishedChecks } from "./modules/audit/unfinished.ts";
+import {
+  monitoringOptions,
+  reportApiError,
+  reportJobFailure,
+  reportUnfinishedChecks,
+} from "./monitoring.ts";
 
 interface Env {
   ASSETS: Fetcher;
@@ -75,6 +81,7 @@ const handler = {
     ) =>
       run(`${module} scheduled run`, async () => {
         const { runId, newAlertCount, resolvedAlertCount } = await evaluate(env, "scheduled");
+        reportUnfinishedChecks(module, await findUnfinishedChecks(env.DB, module, runId));
         return `${runId}, ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`;
       });
 

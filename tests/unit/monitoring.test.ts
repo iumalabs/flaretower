@@ -2,7 +2,12 @@ import { assertEquals, assertStringIncludes } from "@std/assert";
 import { withSentry } from "@sentry/cloudflare";
 import { Hono } from "hono";
 import manifest from "../../.release-please-manifest.json" with { type: "json" };
-import { monitoringOptions, reportApiError, reportJobFailure } from "../../worker/monitoring.ts";
+import {
+  monitoringOptions,
+  reportApiError,
+  reportJobFailure,
+  reportUnfinishedChecks,
+} from "../../worker/monitoring.ts";
 
 const SECRETS = [
   "access-jwt",
@@ -29,6 +34,14 @@ async function collect(
   app.onError(reportApiError);
   app.post("/api/boom", () => {
     throw new Error("database is gone");
+  });
+  app.get("/api/unfinished", (c) => {
+    reportUnfinishedChecks("dns", []);
+    reportUnfinishedChecks("security", [
+      { kind: "waf", count: 8, reason: "returned HTTP 403" },
+      { kind: "min_tls", count: 1, reason: "returned HTTP 500" },
+    ]);
+    return c.text("ok");
   });
   app.get("/api/ok", (c) => c.text("ok"));
 
@@ -114,4 +127,13 @@ Deno.test("nothing is reported outside production", async () => {
     assertEquals((await worker.fetch!(request as never, {}, ctx)).status, 500);
   }, "preview");
   assertEquals(sent, []);
+});
+
+Deno.test("unfinished checks are reported once per module, grouped by the checks affected", async () => {
+  const sent = await collect(async (worker, ctx) => {
+    await worker.fetch!(new Request("https://x.example/api/unfinished") as never, {}, ctx);
+  });
+  assertEquals(sent.length, 1);
+  assertStringIncludes(sent[0], "waf (8): returned HTTP 403; min_tls (1): returned HTTP 500");
+  assertStringIncludes(sent[0], `"fingerprint":["unfinished-checks","security","waf","min_tls"]`);
 });
