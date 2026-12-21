@@ -59,6 +59,7 @@ page's own sample panel uses) — not a real Cloudflare account.
   [scope Access to `/app/*` and `/api/*`](#-required-manual-step-scope-access-to-the-app-and-api-paths)
 - [Deployment](#deployment)
 - [Releases](#releases)
+- [License](#license)
 
 ## Status
 
@@ -355,3 +356,7 @@ FlareTower uses [semantic versioning](https://semver.org/) and
 - The currently-running production version is shown in the app's own sidebar footer (baked in at
   build time from `VERSION`; local/preview builds show `self-hosted` with no version, since no real
   release applies there).
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE)
