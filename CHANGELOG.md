@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/iumalabs/flaretower/compare/v1.17.1...v1.18.0) (2026-12-21)
+
+
+### Features
+
+* **audit:** report checks that could not be completed to FlightDeck ([#552](https://github.com/iumalabs/flaretower/issues/552)) ([32bd123](https://github.com/iumalabs/flaretower/commit/32bd12356a55ca670ea29fc35c3536ed700612e0))
+
 ## [1.17.1](https://github.com/iumalabs/flaretower/compare/v1.17.0...v1.17.1) (2026-12-19)
 
 
