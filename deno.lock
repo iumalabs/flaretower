@@ -9,7 +9,7 @@
     "npm:@fontsource/ibm-plex-sans@^5.3.1": "5.3.1",
     "npm:@playwright/test@^1.66.1": "1.66.1",
     "npm:@sentry/cloudflare@^11.28.0": "11.29.0_@cloudflare+workers-types@5.20261217.1_vite@8.4.6_wrangler@4.177.0",
-    "npm:@sentry/react@10": "10.70.0_react@19.3.1",
+    "npm:@sentry/react@^11.28.0": "11.29.0_react@19.3.1",
     "npm:@types/react-dom@^19.3.0": "19.3.0_@types+react@19.3.4",
     "npm:@types/react@^19.3.4": "19.3.4",
     "npm:@vitejs/plugin-react@^6.3.1": "6.4.0_vite@8.4.6",
@@ -978,19 +978,20 @@
     "@rolldown/pluginutils@1.1.2": {
       "integrity": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="
     },
-    "@sentry/browser-utils@10.70.0": {
-      "integrity": "sha512-IvjhafF5NFXrPCg5EHbAPGDwIhHxgUcLlHTklZ3DAdA6ky88BJYMfevbcnOEmgavf4nylhCaquRUFNB5+szj+A==",
+    "@sentry/browser-utils@11.29.0": {
+      "integrity": "sha512-EigaV7AOq6ES7A6Q5gwFzMqE8gRcNO+8JzKoSNf5tGzzB7O7p/jzkrwHyoDLci/82K1cQsQRfL+Z0DLN81Trzw==",
       "dependencies": [
-        "@sentry/conventions@0.16.0",
-        "@sentry/core@10.70.0"
+        "@sentry/conventions",
+        "@sentry/core",
+        "web-vitals"
       ]
     },
-    "@sentry/browser@10.70.0": {
-      "integrity": "sha512-IK6+J+8H06tZe+A8L37TT5ZxxwNtyQatW8zl5RYYJ/e9CsjrM8fPi8I1OT7uquTw8UtjqFHt7bEef/Vy63ksPg==",
+    "@sentry/browser@11.29.0": {
+      "integrity": "sha512-W6oBsnp7gYkGpkhoAGsneu09JW9MzSiR6mmF69YX2+6IKaexTvQOARGYfjaSc9VydnfEizPDmXXZN02Fezm6cw==",
       "dependencies": [
         "@sentry/browser-utils",
-        "@sentry/conventions@0.16.0",
-        "@sentry/core@10.70.0",
+        "@sentry/conventions",
+        "@sentry/core",
         "@sentry/feedback",
         "@sentry/replay",
         "@sentry/replay-canvas"
@@ -999,7 +1000,7 @@
     "@sentry/bundler-plugins@11.29.0": {
       "integrity": "sha512-pUFOLnzddMx5yqxrcdvEjBe40z/k0qwhbbegUNxp+M3w/IOkxZNhFdfMIneSPiXtkTMapbGAqmHInfoyFVxnRQ==",
       "dependencies": [
-        "@sentry/core@11.29.0",
+        "@sentry/core",
         "glob",
         "magic-string",
         "oxc-parser",
@@ -1012,8 +1013,8 @@
         "@cloudflare/workers-types",
         "@opentelemetry/api",
         "@sentry/bundler-plugins",
-        "@sentry/conventions@0.38.0",
-        "@sentry/core@11.29.0",
+        "@sentry/conventions",
+        "@sentry/core",
         "@sentry/opentelemetry",
         "@sentry/server-utils",
         "magic-string",
@@ -1026,67 +1027,59 @@
         "wrangler@4.177.0"
       ]
     },
-    "@sentry/conventions@0.16.0": {
-      "integrity": "sha512-fO9PLmHdVURcSPUpWCItWAtgKiMwGdJHbovoSEyLplX5sxs2ugvI4CBPTrkkgqhObnZOD0CnWBKDzSVQYBKEyQ=="
-    },
     "@sentry/conventions@0.38.0": {
       "integrity": "sha512-JMjECG8vRRZUffebxoqx9BVorVd0J0u4t9xJGY3E2VAGce47v/C6JutV+5muoEXHgDrx68OnMFaQA8qNeD/0tw=="
-    },
-    "@sentry/core@10.70.0": {
-      "integrity": "sha512-ozhCTDqg89oB4XmWfAwuHshABpvT7AkRpaPnogopPfMAaI61G1t8EKCJ4W7aum8JSBonlfyjPCyW5oYZFm0KvA==",
-      "dependencies": [
-        "@sentry/conventions@0.16.0"
-      ]
     },
     "@sentry/core@11.29.0": {
       "integrity": "sha512-+jenCtqbdbBlX8Zhb9TF4ysq3nfUoSj8+afgK3SNqkUY5rlrQcPAHFYlwNCy6+mrheIIlbwMgDa0G3zoQ7xAhQ==",
       "dependencies": [
-        "@sentry/conventions@0.38.0"
+        "@sentry/conventions"
       ]
     },
-    "@sentry/feedback@10.70.0": {
-      "integrity": "sha512-6VQn2ETJjHkk4QQDdx/587/JDfXsk3yBTLZ3UZOMtBVrkmwgk+1FJZ8ULJ3ud1xZcuh2icunIkc7tGVv2axdnw==",
+    "@sentry/feedback@11.29.0": {
+      "integrity": "sha512-co+iHnZnAwru5kTi190DrTczfTJo9bnKZHFn6XLcNY8vK6DhNHRKLy9sQ7l7EYKoxXBcT5G/wWDLs12WJbz8wA==",
       "dependencies": [
-        "@sentry/core@10.70.0"
+        "@sentry/core"
       ]
     },
     "@sentry/opentelemetry@11.29.0_@opentelemetry+api@1.10.0": {
       "integrity": "sha512-D1ju+uK/5mZxzEXXKEVsyq9qJCQrB659phJBVhPRXJcug9Ryorjb9qKQEu6+6HCBSX8Edpm3SKNnMKr07PCRfQ==",
       "dependencies": [
         "@opentelemetry/api",
-        "@sentry/conventions@0.38.0",
-        "@sentry/core@11.29.0"
+        "@sentry/conventions",
+        "@sentry/core"
       ]
     },
-    "@sentry/react@10.70.0_react@19.3.1": {
-      "integrity": "sha512-j1d/4hvoaUVKs5GRrfmwUCkiEmkfaeHsk+xgausZlzg5YvmwpF+gyevBLNP26GFEH7nyHXW4l8dbbo0eNieJmw==",
+    "@sentry/react@11.29.0_react@19.3.1": {
+      "integrity": "sha512-hYu4UDodvYi+64b+JmvUyR8Ybjq9Zkkq0QVEJqhDxF3GuBxvmS0k7DMYa1MyU+J7vMa6BcOfLEKVVd7J556s/w==",
       "dependencies": [
         "@sentry/browser",
-        "@sentry/conventions@0.16.0",
-        "@sentry/core@10.70.0",
+        "@sentry/conventions",
+        "@sentry/core",
         "react"
       ]
     },
-    "@sentry/replay-canvas@10.70.0": {
-      "integrity": "sha512-irzpw22bK5CF3jbecDa0gBUcfjv7tgeUoLAvtIfeHOP5ajmf3o4Cp99a9RQqkfgvkcMeRZBUwE91SQhp6Ank+w==",
+    "@sentry/replay-canvas@11.29.0": {
+      "integrity": "sha512-NCOzTPBT/teWy4MN6mWsQ+HolfvffGAACl0h/fIctNlRVPzpQjJnOJ2E9ivDUTZH3ZXJPk0oaYHnWfgzUy1KKA==",
       "dependencies": [
-        "@sentry/core@10.70.0",
+        "@sentry/browser-utils",
+        "@sentry/core",
         "@sentry/replay"
       ]
     },
-    "@sentry/replay@10.70.0": {
-      "integrity": "sha512-xMnSGzJn9Xd29rYd32lkx/gFW+5mtgqADJ2FiZvis0MBGZuDlNRwPn0/Cs1xA3JNXKV3NGfhdmmvs90w4dHSmw==",
+    "@sentry/replay@11.29.0": {
+      "integrity": "sha512-vkOpkyCE4OFctFThNkZP688S70H8lekRFC+sKK+QaLaHdJOlgBcCQaGFz4fElRnIoPI3Fe7we8j9qIpOF4D68A==",
       "dependencies": [
         "@sentry/browser-utils",
-        "@sentry/core@10.70.0"
+        "@sentry/core"
       ]
     },
     "@sentry/server-utils@11.29.0": {
       "integrity": "sha512-U3n1AVS54s8a4OFXkK8A6XOxXQhm2OXRkxexTiKgZsWjkqUa/h0TFzxrRAC9smhVHYIqDCx5Oc7PYZWiQy3ROA==",
       "dependencies": [
         "@opentelemetry/api",
-        "@sentry/conventions@0.38.0",
-        "@sentry/core@11.29.0"
+        "@sentry/conventions",
+        "@sentry/core"
       ]
     },
     "@sindresorhus/is@7.2.0": {
@@ -1639,6 +1632,9 @@
       ],
       "bin": true
     },
+    "web-vitals@6.2.3": {
+      "integrity": "sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A=="
+    },
     "workerd@1.20260801.1": {
       "integrity": "sha512-/g9JGTyqnHtoIscpBHqKD8swE2V4StBs2i69PmLiOhH45OP95jCFICl4F1hKlgN57rqfni5LiCitttoX5OOkVA==",
       "optionalDependencies": [
@@ -1742,7 +1738,7 @@
       "npm:@fontsource/ibm-plex-sans@^5.3.1",
       "npm:@playwright/test@^1.66.1",
       "npm:@sentry/cloudflare@^11.28.0",
-      "npm:@sentry/react@10",
+      "npm:@sentry/react@^11.28.0",
       "npm:@types/react-dom@^19.3.0",
       "npm:@types/react@^19.3.4",
       "npm:@vitejs/plugin-react@^6.3.1",
