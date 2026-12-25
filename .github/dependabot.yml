@@ -19,6 +19,10 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
+    ignore:
+      # Version 2 does not read wrangler.jsonc. Remove this with the migration in #565.
+      - dependency-name: "@cloudflare/vite-plugin"
+        update-types: ["version-update:semver-major"]
     groups:
       deno:
         update-types: ["minor", "patch"]
