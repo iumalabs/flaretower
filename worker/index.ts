@@ -49,7 +49,7 @@ app.route("/api/security", securityRoutes);
 app.route("/api/audit", auditRoutes);
 app.route("/api/identity", identityRoutes);
 
-const handler = {
+const handler: ExportedHandler<Env> = {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
@@ -99,6 +99,6 @@ const handler = {
       return `${changeCount} change(s) in the last 24h`;
     });
   },
-} satisfies ExportedHandler<Env>;
+};
 
-export default withSentry<Env>(monitoringOptions, handler);
+export default withSentry(monitoringOptions, handler);
