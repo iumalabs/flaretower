@@ -15,7 +15,7 @@
     "react-dom/client": "npm:react-dom@^19.3.1/client",
     "vite": "npm:vite@^8.4.4",
     "@cloudflare/vite-plugin": "npm:@cloudflare/vite-plugin@^1.51.0",
-    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@^5",
+    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@^6.3.1",
     "wrangler": "npm:wrangler@^4.176.0",
     "@playwright/test": "npm:@playwright/test@^1.66.1",
     "@cloudflare/workers-types": "npm:@cloudflare/workers-types@^5.20261217.1",
