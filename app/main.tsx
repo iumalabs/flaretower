@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { App } from "./App.tsx";
-import { FLIGHTDECK_DSN } from "../worker/flightdeck-dsn.ts";
+import { browserMonitoringOptions } from "./lib/monitoring.ts";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 
@@ -16,13 +16,7 @@ import "./styles/tokens.css";
 // also keeps Playwright's e2e suite (always run against the plain dev
 // server, never a production build) from ever sending telemetry.
 if (__APP_VERSION__) {
-  Sentry.init({
-    dsn: FLIGHTDECK_DSN,
-    environment: "production",
-    release: __APP_VERSION__,
-    integrations: [Sentry.browserTracingIntegration()],
-    tracesSampleRate: 0.2,
-  });
+  Sentry.init(browserMonitoringOptions(__APP_VERSION__));
 }
 
 const root = document.getElementById("root");
