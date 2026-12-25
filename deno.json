@@ -6,7 +6,7 @@
     "@fontsource/ibm-plex-mono": "npm:@fontsource/ibm-plex-mono@^5.3.2",
     "@sentry/cloudflare": "npm:@sentry/cloudflare@^10",
     "@sentry/react": "npm:@sentry/react@^10",
-    "hono": "npm:hono@^4.13.0",
+    "hono": "npm:hono@^5.0.3",
     "jose": "npm:jose@^6.3.1",
     "react": "npm:react@^19.3.1",
     "react/jsx-runtime": "npm:react@^19.3.1/jsx-runtime",

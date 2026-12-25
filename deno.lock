@@ -13,7 +13,7 @@
     "npm:@types/react-dom@^19.3.0": "19.3.0_@types+react@19.3.4",
     "npm:@types/react@^19.3.4": "19.3.4",
     "npm:@vitejs/plugin-react@5": "5.2.0_vite@8.4.6",
-    "npm:hono@^4.13.0": "4.13.0",
+    "npm:hono@^5.0.3": "5.0.5",
     "npm:jose@^6.3.1": "6.3.1",
     "npm:playwright@*": "1.66.1",
     "npm:playwright@1.62.1": "1.62.1",
@@ -1347,8 +1347,8 @@
     "gensync@1.0.0-beta.2": {
       "integrity": "sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg=="
     },
-    "hono@4.13.0": {
-      "integrity": "sha512-jhunvfHWxd7J5EFfSgH4xsYJzSe/lfqbUCxiyyeaQasUsXeEHXtzVid+7EOGByc5JnFa23SSFL3Y2RV/z1T+eQ=="
+    "hono@5.0.5": {
+      "integrity": "sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw=="
     },
     "jose@6.3.1": {
       "integrity": "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg=="
@@ -1823,7 +1823,7 @@
       "npm:@types/react-dom@^19.3.0",
       "npm:@types/react@^19.3.4",
       "npm:@vitejs/plugin-react@5",
-      "npm:hono@^4.13.0",
+      "npm:hono@^5.0.3",
       "npm:jose@^6.3.1",
       "npm:react-dom@^19.3.1",
       "npm:react@^19.3.1",
