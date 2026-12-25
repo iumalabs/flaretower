@@ -38,6 +38,21 @@ export function monitoringOptions(env: { ENVIRONMENT: string }): CloudflareOptio
       }),
     ],
     maxBreadcrumbs: 0,
+    // Since version 11 the SDK collects all of this unless it is told not to.
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      databaseQueryData: false,
+      queues: false,
+      genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
+      graphQL: { document: false, variables: false },
+    },
+    // Keeps the events of reportUnfinishedChecks() as they were: a message, not an error.
+    attachStacktrace: false,
     beforeSend: stripRequestData,
   };
 }

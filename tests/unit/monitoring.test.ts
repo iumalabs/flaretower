@@ -22,6 +22,8 @@ async function collect(
   use: (worker: ExportedHandler, ctx: ExecutionContext) => Promise<void>,
   ENVIRONMENT = "production",
 ) {
+  // The SDK keeps one client per isolate, with the options and transport of the first test.
+  delete (globalThis as { __SENTRY_CLOUDFLARE_CLIENT__?: unknown }).__SENTRY_CLOUDFLARE_CLIENT__;
   const sent: string[] = [];
   const pending: Promise<unknown>[] = [];
   const ctx = {
