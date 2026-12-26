@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/iumalabs/flaretower/compare/v1.18.0...v1.18.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* keep browser traces readable for FlightDeck with Sentry 11 ([#573](https://github.com/iumalabs/flaretower/issues/573)) ([06bb292](https://github.com/iumalabs/flaretower/commit/06bb292110e6d3162ef4c92487088a45e4d18ecf))
+
 ## [1.18.0](https://github.com/iumalabs/flaretower/compare/v1.17.1...v1.18.0) (2026-12-21)
 
 
