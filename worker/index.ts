@@ -11,7 +11,7 @@ import { runSecurityEvaluation, securityRoutes } from "./modules/security/routes
 import { auditRoutes, runAuditDigest } from "./modules/audit/routes.ts";
 import { identityRoutes } from "./modules/identity/routes.ts";
 import { findUnfinishedChecks } from "./modules/audit/unfinished.ts";
-import { markGone, pruneHistory } from "./state/retention.ts";
+import { pruneHistory } from "./state/retention.ts";
 import {
   monitoringOptions,
   reportApiError,
@@ -107,12 +107,10 @@ const handler: ExportedHandler<Env> = {
       const { changeCount } = await runAuditDigest(env, "scheduled");
       return `${changeCount} change(s) in the last 24h`;
     });
-    // specs/029 US4: after the digest, each on its own so a failure is reported and stops nothing
-    // else. Entities are marked gone before their history is pruned.
-    await run("entity retention", async () => {
-      const { gone, closed } = await markGone(env.DB, new Date());
-      return `${gone} entit(ies) gone, ${closed} alert(s) closed`;
-    });
+    // specs/029 US4: after the digest, on its own so a failure is reported and stops nothing else.
+    // markGone() (worker/state/retention.ts) joins it, before the pruning, once every inventory
+    // reads all pages of its listings (issue #593): until then a truncated listing would mark live
+    // resources gone.
     await run("history retention", async () => {
       const { deleted, more } = await pruneHistory(env.DB, new Date());
       return `${deleted} row(s) older than 90 days removed${more ? ", more left" : ""}`;

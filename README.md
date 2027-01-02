@@ -320,11 +320,11 @@ crowds out the audits. A backlog clears over the following hours.
 So the "what changed" digest looks back at most 90 days. An older `since` is answered from 90 days
 ago, and the response says so in `effective_since`.
 
-**Gone entities.** An entity (a hostname, a DNS record, a bucket…) that no successful run of its
-module has seen for 90 days is marked as gone. The change is logged, and an open alert for it is
-closed with the reason `entity_gone`, not as resolved or acknowledged. A module whose every run
-failed in that time marks nothing. An entity that shows up again is known again, and a problem opens
-a new alert.
+**Resources that no longer exist.** FlareTower keeps the known state and the open alerts of a
+resource it no longer sees. A rule that marks such a resource as gone after 90 days, and closes its
+alert with the reason `entity_gone`, is built but not switched on yet: the inventories read only the
+first page of each Cloudflare listing ([#593](https://github.com/iumalabs/flaretower/issues/593)),
+and a resource past it would look deleted.
 
 ## Deployment
 

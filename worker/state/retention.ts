@@ -71,12 +71,16 @@ export async function pruneHistory(
 // whose alert key has no entity left is closed as 'entity_gone'.
 //
 // The evidence is a complete listing of the source after the entity was last seen: a non-failed run
-// of the module in the last 90 days with no failure marker of that source (keys.ts: a placeholder
-// key with status not_evaluated, such as DNS "(zone)" for a zone whose records could not be listed).
-// An empty listing counts, so a source whose last entity was deleted still marks it. A source with
-// a failure marker in every run since, even one zone of many, marks nothing: coarse, but a data gap
-// never closes an alert (FR-008). A gone entity that shows up again is a new entity: a new episode,
-// a new first sighting (record-run.ts, transitions.ts).
+// of the module in the last 90 days in which no row of that source is not_evaluated. That excludes
+// failure markers (keys.ts, such as DNS "(zone)" for a zone whose records could not be listed) and
+// real entities whose check failed, which can hide a sibling (exposure omits a Worker's preview
+// hostname when its subdomain lookup fails). An empty listing counts, so a source whose last entity
+// was deleted still marks it. Coarse, but a data gap never closes an alert (FR-008). A gone entity
+// that shows up again is a new entity: a new episode, a new first sighting (record-run.ts,
+// transitions.ts).
+//
+// Not scheduled yet: inventories read only the first page of each Cloudflare listing (issue #593),
+// and a truncated listing looks complete.
 //
 // Each source's writes claim the module's state version first, like recordRun(), so an overlapping
 // run that read the state before them retries instead of committing over them.
@@ -92,9 +96,6 @@ export async function markGone(
   let closed = 0;
   for (const source of AUDIT_SOURCES) {
     const src = sourceId(source);
-    const placeholder = source.alertKeyColumns
-      .map((c) => `f.${c} LIKE '(%)' OR f.${c} LIKE '%<unknown>%'`)
-      .join(" OR ");
     // A run that saw the entity may not have committed yet: its findings are written before
     // recordRun(). Any finding of the entity in the last day keeps it (evaluated_at index).
     const keyOf = `json_array(${source.findingIdentityColumns.map((c) => `f.${c}`).join(", ")})`;
@@ -108,7 +109,7 @@ export async function markGone(
         WHERE r.module = ? AND r.outcome <> 'failed' AND r.evaluated_at >= ?
           AND NOT EXISTS (
             SELECT 1 FROM ${source.findingsTable} f
-            WHERE f.run_id = r.run_id AND f.status = 'not_evaluated' AND (${placeholder})))`;
+            WHERE f.run_id = r.run_id AND f.status = 'not_evaluated'))`;
     // The alert key as entity_state stores it: JSON of the key columns (keys.ts), so the
     // (source, alert_key) index serves the lookup.
     const keyOpen = `e.alert_key = json_array(${

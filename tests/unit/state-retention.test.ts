@@ -411,3 +411,16 @@ Deno.test("retention: a late run reads every baseline of a source in one request
   const reads = db.prepared.slice(before).filter((s) => s.includes("json_each"));
   assertEquals(reads.length, 1);
 });
+
+Deno.test("gone: a listing with any unevaluated entity is not evidence of absence", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [
+    host("warning", "<version>-app.acme.workers.dev"),
+  ]);
+  // The Worker's subdomain lookup fails: its workers.dev hostname is unevaluated, its preview
+  // hostname is not listed at all.
+  await run(db, "exposure", "hostname", daysAgo(1), [
+    host("not_evaluated", "app.acme.workers.dev"),
+  ]);
+  assertEquals(await markGone(db.asD1(), NOW), { gone: 0, closed: 0 });
+});

@@ -331,7 +331,10 @@ spec US4.
       `DELETE … WHERE id IN (SELECT id … WHERE evaluated_at < ? ORDER BY evaluated_at LIMIT 500)`
       per table up to the 20 k budget (research §5), and `markGone(env, now)`
 - [x] T052 [US4] Call `markGone` and `pruneHistory` after the digest in `scheduled()` in
-      `worker/index.ts`, each in its own try/catch reported with `reportJobFailure`
+      `worker/index.ts`, each in its own try/catch reported with `reportJobFailure`. **Partly done**:
+      only `pruneHistory` is scheduled. `markGone` is built and tested, and joins it once the
+      inventories read every page of their listings (issue #593); a truncated listing would mark
+      live resources gone.
 - [x] T053 [US4] Document the 90-day retention, what is kept and the "gone" rule in `README.md`
       (FR-017)
 
