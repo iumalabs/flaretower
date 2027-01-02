@@ -1,6 +1,9 @@
 import { assertEquals } from "@std/assert";
 import { Hono } from "hono";
 import { auditRoutes } from "../../worker/modules/audit/routes.ts";
+import { recordRun } from "../../worker/state/record-run.ts";
+import { createTestDb } from "./helpers/sqlite-d1.ts";
+import { insertFindings, type SeedRow } from "./helpers/seed-findings.ts";
 
 // specs/018-audit-dashboard: GET /log calls fetchAccountAuditLog(), which
 // uses the ambient global `fetch` (ties into the same underlying Audit
@@ -196,32 +199,6 @@ function alertRow(overrides: Partial<{
   };
 }
 
-// specs/022-audit-list-pagination — same two-query-per-source mock shape
-// tests/unit/audit-changes.test.ts uses directly against computeChanges();
-// duplicated here (rather than imported) since it's a small, route-test-
-// local fixture, not shared production code.
-function createMockChangesD1(
-  latestRows: Record<string, Record<string, unknown>[]>,
-  atCutoffRows: Record<string, Record<string, unknown>[]>,
-): D1Database {
-  return {
-    prepare(sql: string) {
-      const isCutoffQuery = /evaluated_at <= \?/.test(sql);
-      const table = sql.match(/FROM\s+(\w+)/i)?.[1] ?? "";
-      const statement = {
-        bind() {
-          return statement;
-        },
-        all<T>() {
-          const rows = isCutoffQuery ? (atCutoffRows[table] ?? []) : (latestRows[table] ?? []);
-          return Promise.resolve({ results: rows as T[] });
-        },
-      };
-      return statement;
-    },
-  } as unknown as D1Database;
-}
-
 Deno.test("GET /alerts - paginates the merged cross-source result, page_size honored", async () => {
   const db = createAlertsMockD1({
     exposure_alerts: [
@@ -312,66 +289,97 @@ Deno.test("GET /alerts - critical_alert is null when nothing is critical", async
   assertEquals(body.critical_alert, null);
 });
 
-Deno.test("GET /changes - paginates the merged cross-source result", async () => {
-  const db = createMockChangesD1(
-    {
-      exposure_findings: [{ hostname: "b-host", status: "critical" }],
-      dns_findings: [{
-        zone_name: "a-record",
-        record_name: "a-record",
-        record_type: "A",
-        status: "warning",
-      }],
-    },
-    {
-      exposure_findings: [{ hostname: "b-host", status: "safe" }],
-      dns_findings: [{
-        zone_name: "a-record",
-        record_name: "a-record",
-        record_type: "A",
-        status: "safe",
-      }],
-    },
-  );
+// specs/029: the digest reads known state and status changes; seeded through recordRun() on the
+// real schema, at times relative to now so the 90-day clamp never applies.
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
-  const res = await app(db)("/changes?since=2026-08-09T00:00:00Z&page_size=1");
+async function changesDb(
+  rows: { before: SeedRow[]; after: SeedRow[]; module: string; kind: string }[],
+) {
+  const db = createTestDb();
+  for (const [i, when] of [[0, ago(10)], [1, ago(1)]] as const) {
+    for (const r of rows) {
+      const run = { runId: `${r.module}-${i}`, evaluatedAt: when };
+      insertFindings(db, r.module, r.kind, run, i === 0 ? r.before : r.after);
+    }
+    for (const module of new Set(rows.map((r) => r.module))) {
+      await recordRun(db.asD1(), {
+        module,
+        trigger: "scheduled",
+        runId: `${module}-${i}`,
+        evaluatedAt: when,
+      });
+    }
+  }
+  return db.asD1();
+}
+
+const record = (name: string, status: SeedRow["status"]): SeedRow => ({
+  zone_name: name,
+  record_name: name,
+  record_type: "A",
+  content: "192.0.2.1",
+  status,
+});
+
+Deno.test("GET /changes - paginates the merged cross-source result", async () => {
+  const db = await changesDb([
+    {
+      module: "exposure",
+      kind: "hostname",
+      before: [{ hostname: "b-host", status: "safe" }],
+      after: [{ hostname: "b-host", status: "critical" }],
+    },
+    {
+      module: "dns",
+      kind: "record",
+      before: [record("a-record", "safe")],
+      after: [record("a-record", "warning")],
+    },
+  ]);
+  const since = ago(5);
+  const res = await app(db)(`/changes?since=${since}&page_size=1`);
   assertEquals(res.status, 200);
   const body = await res.json() as {
+    effective_since: string;
     changes: { entity_label: string }[];
     pagination: { total: number; total_pages: number };
   };
 
+  assertEquals(body.effective_since, since);
   assertEquals(body.changes.length, 1);
   assertEquals(body.pagination.total, 2);
   assertEquals(body.pagination.total_pages, 2);
 });
 
 Deno.test("GET /changes - sort_key=severity ranks critical first", async () => {
-  const db = createMockChangesD1(
+  const db = await changesDb([
     {
-      exposure_findings: [{ hostname: "warn-host", status: "warning" }],
-      dns_findings: [{
-        zone_name: "crit-rec",
-        record_name: "crit-rec",
-        record_type: "A",
-        status: "critical",
-      }],
+      module: "exposure",
+      kind: "hostname",
+      before: [{ hostname: "warn-host", status: "safe" }],
+      after: [{ hostname: "warn-host", status: "warning" }],
     },
     {
-      exposure_findings: [{ hostname: "warn-host", status: "safe" }],
-      dns_findings: [{
-        zone_name: "crit-rec",
-        record_name: "crit-rec",
-        record_type: "A",
-        status: "safe",
-      }],
+      module: "dns",
+      kind: "record",
+      before: [record("crit-rec", "safe")],
+      after: [record("crit-rec", "critical")],
     },
-  );
+  ]);
 
-  const res = await app(db)("/changes?since=2026-08-09T00:00:00Z&sort_key=severity");
+  const res = await app(db)(`/changes?since=${ago(5)}&sort_key=severity`);
   const body = await res.json() as { changes: { entity_label: string }[] };
 
   assertEquals(body.changes[0].entity_label.includes("crit-rec"), true);
+});
+
+Deno.test("GET /changes - a cutoff older than 90 days is clamped and reported as effective_since", async () => {
+  const res = await app(await changesDb([]))("/changes?since=2020-01-01T00:00:00Z");
+  const body = await res.json() as { since: string; effective_since: string };
+  assertEquals(body.since, "2020-01-01T00:00:00Z");
+  const clampedDays = (Date.now() - new Date(body.effective_since).getTime()) / 86_400_000;
+  assertEquals(Math.round(clampedDays), 90);
 });
 
 Deno.test("GET /changes - 400 on a malformed since value", async () => {

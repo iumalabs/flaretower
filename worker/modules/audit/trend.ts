@@ -1,16 +1,10 @@
-// 14-day exposure trend, computed on the fly from already-persisted
-// historical findings — no new snapshot table, no scheduled job
-// (specs/027-overview-dashboard-redesign, research.md §5, user-confirmed
-// approach). Bounded to 2 queries per source (a seed + a window query),
-// not one query per (day × source) pair: the day-by-day bucketing itself
-// happens in memory here, replaying the window's rows over the seed map.
-import {
-  AUDIT_SOURCES,
-  type AuditSource,
-  errorMessage,
-  type UnavailableSource,
-} from "./sources.ts";
-import { buildLatestPerEntityQuery, entityKey, type FindingRow, selectColumns } from "./changes.ts";
+// 14-day exposure trend from persisted state, no snapshot table and no scheduled job
+// (specs/027-overview-dashboard-redesign). Since specs/029-findings-state-model (research.md §4) it
+// replays the window's status changes backwards from the current known state: one bounded read of
+// entity_state and of status_changes after the window's start, for all sources at once, instead of
+// two full-history queries per source.
+import { stateAndChangesSince } from "../../state/reads.ts";
+import { AUDIT_SOURCES, errorMessage, sourceId, type UnavailableSource } from "./sources.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -52,58 +46,43 @@ function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-// Per-source: one seed query (state at the window's start) + one window
-// query (every row from the window, ascending) — 2 D1 round trips, not
-// 14. The window's rows are replayed in memory over the seed map,
-// snapshotting a status tally each time a day boundary is crossed.
-async function computeTrendForSource(
-  db: D1Database,
-  source: AuditSource,
+// Day by day from the newest boundary back: the state at a boundary is the current state with every
+// change after the boundary undone (its from_status restored; an entity first observed after it did
+// not exist yet). A change exactly at midnight counts as that day's state, as before. An entity never
+// evaluated (last_status NULL) counts as not_evaluated; a data gap no longer does (contracts/api.md).
+function tallyBySource(
+  entities: { source: string; entity_key: string; last_status: string | null }[],
+  changes: { source: string; entity_key: string; from_status: string | null; changed_at: string }[],
   boundaries: Date[],
-): Promise<Map<string, PostureCounts>> {
-  const windowStart = boundaries[0];
-  const colList = selectColumns(source).join(", ");
-
-  const [seedResult, windowResult] = await Promise.all([
-    db.prepare(buildLatestPerEntityQuery(source, true)).bind(windowStart.toISOString())
-      .all<FindingRow>(),
-    db.prepare(
-      `SELECT ${colList}, status, evaluated_at FROM ${source.findingsTable}
-       WHERE evaluated_at >= ? ORDER BY evaluated_at ASC`,
-    ).bind(windowStart.toISOString()).all<FindingRow & { evaluated_at: string }>(),
-  ]);
-
-  const statusByEntity = new Map<string, string>();
-  for (const row of seedResult.results) {
-    statusByEntity.set(entityKey(row, source), row.status);
+): Map<string, Map<string, PostureCounts>> {
+  const state = new Map<string, Map<string, string | null>>();
+  for (const e of entities) {
+    const bySource = state.get(e.source) ?? new Map<string, string | null>();
+    bySource.set(e.entity_key, e.last_status ?? "not_evaluated");
+    state.set(e.source, bySource);
   }
-
-  const tallyByDate = new Map<string, PostureCounts>();
-  function snapshot(date: Date) {
-    const counts = zeroCounts();
-    for (const status of statusByEntity.values()) {
-      if (status in counts) counts[status as keyof PostureCounts]++;
+  const tallies = new Map<string, Map<string, PostureCounts>>();
+  let i = 0; // changes are newest first
+  for (const boundary of [...boundaries].reverse()) {
+    const at = boundary.toISOString();
+    for (; i < changes.length && changes[i].changed_at > at; i++) {
+      const c = changes[i];
+      const bySource = state.get(c.source) ?? new Map<string, string | null>();
+      if (c.from_status === null) bySource.delete(c.entity_key);
+      else bySource.set(c.entity_key, c.from_status);
+      state.set(c.source, bySource);
     }
-    tallyByDate.set(dateKey(date), counts);
-  }
-
-  // Boundary-driven, not row-driven: for each day boundary in order,
-  // apply every row at-or-before it (a scan landing exactly at midnight
-  // counts as that day's state, not the next day's), then snapshot.
-  let rowIndex = 0;
-  for (const boundary of boundaries) {
-    while (
-      rowIndex < windowResult.results.length &&
-      new Date(windowResult.results[rowIndex].evaluated_at).getTime() <= boundary.getTime()
-    ) {
-      const row = windowResult.results[rowIndex];
-      statusByEntity.set(entityKey(row, source), row.status);
-      rowIndex++;
+    for (const [source, bySource] of state) {
+      const counts = zeroCounts();
+      for (const status of bySource.values()) {
+        if (status !== null && status in counts) counts[status as keyof PostureCounts]++;
+      }
+      const tally = tallies.get(source) ?? new Map<string, PostureCounts>();
+      tally.set(dateKey(boundary), counts);
+      tallies.set(source, tally);
     }
-    snapshot(boundary);
   }
-
-  return tallyByDate;
+  return tallies;
 }
 
 // `now` is injectable (defaults to the real current time) so tests can
@@ -115,25 +94,22 @@ export async function computeTrend(
   now: Date = new Date(),
 ): Promise<TrendResult> {
   const boundaries = dayBoundaries(now, days);
-  const results = await Promise.allSettled(
-    AUDIT_SOURCES.map((source) => computeTrendForSource(db, source, boundaries)),
-  );
-
   const unavailableSources: UnavailableSource[] = [];
-  const perSourceTallies: Map<string, PostureCounts>[] = [];
-
-  results.forEach((result, i) => {
-    const source = AUDIT_SOURCES[i];
-    if (result.status === "fulfilled") {
-      perSourceTallies.push(result.value);
-    } else {
+  let perSourceTallies: Map<string, PostureCounts>[] = [];
+  try {
+    const { entities, changes } = await stateAndChangesSince(db, boundaries[0].toISOString());
+    const bySource = tallyBySource(entities, changes, boundaries);
+    perSourceTallies = AUDIT_SOURCES.map((source) => bySource.get(sourceId(source)))
+      .filter((t): t is Map<string, PostureCounts> => t !== undefined);
+  } catch (err) {
+    for (const source of AUDIT_SOURCES) {
       unavailableSources.push({
         module: source.module,
         kind: source.kind,
-        error: `could not read ${source.findingsTable}: ${errorMessage(result.reason)}`,
+        error: `could not read entity_state/status_changes: ${errorMessage(err)}`,
       });
     }
-  });
+  }
 
   // A day is "no data" only when every source has nothing for it — a
   // source with a shorter history than another shouldn't blank a day
