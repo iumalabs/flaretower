@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.20.0](https://github.com/iumalabs/flaretower/compare/v1.19.0...v1.20.0) (2027-01-02)
+
+
+### Features
+
+* **audit:** keep 90 days of history and mark entities gone after 90 days unseen ([#592](https://github.com/iumalabs/flaretower/issues/592)) ([fa6ef21](https://github.com/iumalabs/flaretower/commit/fa6ef2180425e8338996abb7cb7cc7809f5df42d))
+* **audit:** show known state in dashboards, summary and badges ([#594](https://github.com/iumalabs/flaretower/issues/594)) ([9ae403d](https://github.com/iumalabs/flaretower/commit/9ae403dcfea56c7f922d3e7a0d71be7cf9877d96))
+
+
+### Performance Improvements
+
+* **audit:** read the digest and the trend from known state and status changes ([#590](https://github.com/iumalabs/flaretower/issues/590)) ([aad7600](https://github.com/iumalabs/flaretower/commit/aad760025d3682d0b52dc135fc065973cefa8cae))
+
 ## [1.19.0](https://github.com/iumalabs/flaretower/compare/v1.18.1...v1.19.0) (2027-01-02)
 
 
