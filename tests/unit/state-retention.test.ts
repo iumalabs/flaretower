@@ -5,6 +5,7 @@ import { markGone, PRUNE_BUDGET, pruneHistory } from "../../worker/state/retenti
 import { recordRun } from "../../worker/state/record-run.ts";
 import { queryUnifiedAlerts } from "../../worker/modules/audit/inbox.ts";
 import { computeTrend } from "../../worker/modules/audit/trend.ts";
+import { changedSince } from "../../worker/state/reads.ts";
 import { createTestDb, type SqliteD1 } from "./helpers/sqlite-d1.ts";
 import { insertFindings, openAlerts, type SeedRow } from "./helpers/seed-findings.ts";
 
@@ -345,4 +346,68 @@ Deno.test("gone: nothing runs before migration 0020", async () => {
   let failed = false;
   await markGone(db.asD1(), NOW).catch(() => failed = true);
   assertEquals(failed, true);
+});
+
+// --- Codex review of #592, round 3 ---------------------------------------------------------------
+
+Deno.test("gone: a late run after a return replays only the new episode", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("warning")]);
+  await run(db, "exposure", "hostname", daysAgo(2), [host("safe", "kept.example.com")]);
+  await markGone(db.asD1(), new Date(NOW.getTime() - 1.5 * 86_400_000));
+  const a = { runId: "exposure-a", evaluatedAt: daysAgo(0.5) };
+  const b = { runId: "exposure-b", evaluatedAt: daysAgo(0.25) };
+  insertFindings(db, "exposure", "hostname", a, [host("warning")]);
+  insertFindings(db, "exposure", "hostname", b, [host("warning")]);
+  await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...b });
+  await recordRun(db.asD1(), { module: "exposure", trigger: "interactive", ...a });
+  assertEquals(
+    db.rows(
+      `SELECT from_status, to_status, changed_at FROM status_changes
+       WHERE entity_key = '["app.example.com"]' ORDER BY changed_at`,
+    ).slice(1),
+    [
+      { from_status: "warning", to_status: "gone", changed_at: daysAgo(1.5) },
+      { from_status: null, to_status: "warning", changed_at: daysAgo(0.5) },
+    ],
+  );
+});
+
+Deno.test("gone: not while a run that saw the entity has not committed yet", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("warning")]);
+  await run(db, "exposure", "hostname", daysAgo(2), [host("safe", "kept.example.com")]);
+  // An interactive run wrote its findings and is still recording them.
+  insertFindings(db, "exposure", "hostname", { runId: "in-flight", evaluatedAt: daysAgo(0.001) }, [
+    host("warning"),
+  ]);
+  assertEquals(await markGone(db.asD1(), NOW), { gone: 0, closed: 0 });
+});
+
+Deno.test("gone: the digest keeps an unevaluated entity that left and came back", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("not_evaluated")]);
+  await run(db, "exposure", "hostname", daysAgo(3), [host("safe", "kept.example.com")]);
+  await markGone(db.asD1(), new Date(NOW.getTime() - 2 * 86_400_000));
+  await run(db, "exposure", "hostname", daysAgo(1), [host("warning")]);
+  const changes = await changedSince(db.asD1(), daysAgo(2.5));
+  assertEquals(
+    changes.map((c) => [c.identity.hostname, c.previousStatus, c.currentStatus]),
+    [["app.example.com", "not_evaluated", "warning"]],
+  );
+});
+
+Deno.test("retention: a late run reads every baseline of a source in one request", async () => {
+  const db = createTestDb();
+  const hosts = Array.from({ length: 30 }, (_, i) => host("warning", `h${i}.example.com`));
+  await run(db, "exposure", "hostname", daysAgo(2), hosts);
+  const a = { runId: "exposure-a", evaluatedAt: daysAgo(0.5) };
+  const b = { runId: "exposure-b", evaluatedAt: daysAgo(0.25) };
+  insertFindings(db, "exposure", "hostname", a, hosts);
+  insertFindings(db, "exposure", "hostname", b, hosts);
+  await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...b });
+  const before = db.prepared.length;
+  await recordRun(db.asD1(), { module: "exposure", trigger: "interactive", ...a });
+  const reads = db.prepared.slice(before).filter((s) => s.includes("json_each"));
+  assertEquals(reads.length, 1);
 });

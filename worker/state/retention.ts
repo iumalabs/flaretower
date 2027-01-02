@@ -87,6 +87,7 @@ export async function markGone(
   await requireStateSchema(db);
   const cutoff = horizon(now);
   const at = now.toISOString();
+  const inFlight = new Date(now.getTime() - DAY_MS).toISOString();
   let gone = 0;
   let closed = 0;
   for (const source of AUDIT_SOURCES) {
@@ -94,8 +95,14 @@ export async function markGone(
     const placeholder = source.alertKeyColumns
       .map((c) => `f.${c} LIKE '(%)' OR f.${c} LIKE '%<unknown>%'`)
       .join(" OR ");
-    // Uncorrelated with the entity rows, so evaluated once per statement.
+    // A run that saw the entity may not have committed yet: its findings are written before
+    // recordRun(). Any finding of the entity in the last day keeps it (evaluated_at index).
+    const keyOf = `json_array(${source.findingIdentityColumns.map((c) => `f.${c}`).join(", ")})`;
+    // The EXISTS is uncorrelated with the entity rows, so evaluated once per statement.
     const absent = `source = ? AND gone_at IS NULL AND last_seen_at < ?
+      AND NOT EXISTS (
+        SELECT 1 FROM ${source.findingsTable} f
+        WHERE f.evaluated_at >= ? AND ${keyOf} = entity_state.entity_key)
       AND EXISTS (
         SELECT 1 FROM audit_runs r
         WHERE r.module = ? AND r.outcome <> 'failed' AND r.evaluated_at >= ?
@@ -115,9 +122,9 @@ export async function markGone(
         `INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
          SELECT lower(hex(randomblob(16))), source, entity_key, last_status, 'gone', ?, 'retention'
          FROM entity_state WHERE ${absent}`,
-      ).bind(at, src, cutoff, source.module, cutoff),
+      ).bind(at, src, cutoff, inFlight, source.module, cutoff),
       db.prepare(`UPDATE entity_state SET gone_at = ? WHERE ${absent}`)
-        .bind(at, src, cutoff, source.module, cutoff),
+        .bind(at, src, cutoff, inFlight, source.module, cutoff),
       db.prepare(
         `UPDATE ${source.alertsTable} AS a SET resolved_at = ?, closed_reason = 'entity_gone'
          WHERE a.acknowledged_at IS NULL AND a.resolved_at IS NULL
