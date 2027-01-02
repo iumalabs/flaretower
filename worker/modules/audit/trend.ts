@@ -47,20 +47,33 @@ function dateKey(d: Date): string {
 }
 
 // Day by day from the newest boundary back: the state at a boundary is the current state with every
-// change after the boundary undone (its from_status restored; an entity first observed after it did
-// not exist yet). A change exactly at midnight counts as that day's state, as before. An entity never
-// evaluated (last_status NULL) counts as not_evaluated; a data gap no longer does (contracts/api.md).
+// change after the boundary undone (its from_status restored). A change exactly at midnight counts as
+// that day's state, as before. An entity first seen after a boundary is not counted on it, so days
+// before the first scan keep their "no data" mark; seen but not evaluated successfully yet, it counts
+// as not_evaluated. A data gap no longer does (contracts/api.md).
 function tallyBySource(
-  entities: { source: string; entity_key: string; last_status: string | null }[],
+  entities: {
+    source: string;
+    entity_key: string;
+    last_status: string | null;
+    first_seen_at: string | null;
+  }[],
   changes: { source: string; entity_key: string; from_status: string | null; changed_at: string }[],
   boundaries: Date[],
 ): Map<string, Map<string, PostureCounts>> {
+  // Entity status by source; null = not seen yet at the boundary being built.
   const state = new Map<string, Map<string, string | null>>();
+  const firstSeen = new Map<string, string | null>();
   for (const e of entities) {
     const bySource = state.get(e.source) ?? new Map<string, string | null>();
     bySource.set(e.entity_key, e.last_status ?? "not_evaluated");
     state.set(e.source, bySource);
+    firstSeen.set(`${e.source}\n${e.entity_key}`, e.first_seen_at);
   }
+  const seenBy = (source: string, key: string, at: string) => {
+    const first = firstSeen.get(`${source}\n${key}`);
+    return first === undefined || first === null || first <= at;
+  };
   const tallies = new Map<string, Map<string, PostureCounts>>();
   let i = 0; // changes are newest first
   for (const boundary of [...boundaries].reverse()) {
@@ -68,14 +81,14 @@ function tallyBySource(
     for (; i < changes.length && changes[i].changed_at > at; i++) {
       const c = changes[i];
       const bySource = state.get(c.source) ?? new Map<string, string | null>();
-      if (c.from_status === null) bySource.delete(c.entity_key);
-      else bySource.set(c.entity_key, c.from_status);
+      bySource.set(c.entity_key, c.from_status ?? "not_evaluated");
       state.set(c.source, bySource);
     }
     for (const [source, bySource] of state) {
       const counts = zeroCounts();
-      for (const status of bySource.values()) {
-        if (status !== null && status in counts) counts[status as keyof PostureCounts]++;
+      for (const [key, status] of bySource) {
+        if (status === null || !seenBy(source, key, at)) continue;
+        if (status in counts) counts[status as keyof PostureCounts]++;
       }
       const tally = tallies.get(source) ?? new Map<string, PostureCounts>();
       tally.set(dateKey(boundary), counts);

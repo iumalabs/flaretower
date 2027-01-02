@@ -92,6 +92,8 @@ function seedHistory(db: SqliteD1): void {
   alert("exposure_alerts", "exp-stale", { hostname: "stale.example.com" }, null, at(6));
 }
 
+const NEXT_MIGRATION = "0020_entity_first_seen.sql";
+
 function migrated(): SqliteD1 {
   const db = createTestDb({ until: "0019" });
   seedHistory(db);
@@ -181,6 +183,7 @@ Deno.test("0019 US5.3: running the data steps again changes nothing", () => {
 
 Deno.test("0019: the state it derives equals replaying the same history through recordRun", async () => {
   const fromMigration = migrated();
+  applyMigration(fromMigration, NEXT_MIGRATION); // first_seen_at, backfilled from the findings
   const replayed = createTestDb();
   for (const r of [...HISTORY].sort((a, b) => a.evaluatedAt.localeCompare(b.evaluatedAt))) {
     insertFindings(replayed, r.module, r.kind, r, r.rows);
@@ -236,6 +239,7 @@ Deno.test("0019: opens the alert a run skipped while the migration was pending",
   const skipped = await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...r });
   assertEquals(skipped.outcome, null);
   applyMigration(db, MIGRATION);
+  applyMigration(db, NEXT_MIGRATION); // the code after this one needs 0020 too
   const open = openAlerts(db, "exposure_alerts");
   assertEquals(open.map((a) => [a.hostname, a.current_status]), [["app.example.com", "critical"]]);
   // The next run sees the open alert and opens nothing more.

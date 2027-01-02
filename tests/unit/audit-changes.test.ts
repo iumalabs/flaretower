@@ -118,3 +118,47 @@ Deno.test("effectiveSince: a cutoff older than 90 days is clamped to the retaine
   assertEquals(effectiveSince("2027-03-31T00:00:00Z", now), "2027-03-31T00:00:00.000Z");
   assertEquals(effectiveSince("2026-01-01T00:00:00Z", now), "2027-01-01T00:00:00.000Z");
 });
+
+// Codex review of #590: an overlapping run that commits behind a newer one still has its place in
+// the history the digest and the trend read.
+Deno.test("changes: a late evaluation across the cutoff is in the history", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", 0, [ssl("warning")]);
+  await run(db, "security", "ssl_tls", 3, [ssl("warning")]); // commits first
+  await run(db, "security", "ssl_tls", 1, [ssl("safe")]); // older, commits later
+  const legacy = await legacyChanges(db.asD1(), hour(2));
+  const { changes } = await computeChanges(db.asD1(), hour(2));
+  assertEquals(changes, legacy);
+  assertEquals(changes.map((c) => [c.previousStatus, c.currentStatus]), [["safe", "warning"]]);
+  assertEquals(
+    db.rows(`SELECT from_status, to_status, changed_at FROM status_changes ORDER BY changed_at`),
+    [
+      { from_status: null, to_status: "warning", changed_at: hour(0) },
+      { from_status: "warning", to_status: "safe", changed_at: hour(1) },
+      { from_status: "safe", to_status: "warning", changed_at: hour(3) },
+    ],
+  );
+});
+
+Deno.test("changes: a late evaluation leaves changes of runs still being recorded to them", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", 0, [ssl("warning")]);
+  await run(db, "security", "ssl_tls", 3, [ssl("warning")]);
+  // Run 5's findings are written, its recordRun() not yet; run 1 commits late meanwhile.
+  insertFindings(db, "security", "ssl_tls", { runId: "r5", evaluatedAt: hour(5) }, [
+    ssl("critical"),
+  ]);
+  await run(db, "security", "ssl_tls", 1, [ssl("safe")]);
+  await recordRun(db.asD1(), {
+    module: "security",
+    trigger: "scheduled",
+    runId: "r5",
+    evaluatedAt: hour(5),
+  });
+  assertEquals(
+    db.rows(`SELECT to_status, changed_at FROM status_changes ORDER BY changed_at`).map((r) =>
+      r.to_status
+    ),
+    ["warning", "safe", "warning", "critical"],
+  );
+});

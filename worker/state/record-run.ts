@@ -222,8 +222,9 @@ async function attemptRecordRun(
           db.prepare(
             `INSERT INTO entity_state
                (source, entity_key, alert_key, identity_json, last_status, last_evaluated_at,
-                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
+                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id,
+                first_seen_at)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
              ON CONFLICT (source, entity_key) DO UPDATE SET
                alert_key = excluded.alert_key,
                identity_json = excluded.identity_json,
@@ -233,7 +234,12 @@ async function attemptRecordRun(
                last_seen_at = excluded.last_seen_at,
                stale_since = excluded.stale_since,
                gone_at = excluded.gone_at,
-               last_run_id = excluded.last_run_id`,
+               last_run_id = excluded.last_run_id,
+               -- The earliest sighting, also when a late run saw the entity before the known one.
+               first_seen_at = CASE
+                 WHEN entity_state.first_seen_at IS NULL
+                   OR excluded.first_seen_at < entity_state.first_seen_at
+                 THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`,
           ).bind(
             src,
             s.entity_key,
@@ -246,6 +252,7 @@ async function attemptRecordRun(
             s.stale_since,
             s.gone_at,
             s.last_run_id,
+            input.evaluatedAt,
             ...guard,
           ),
         );
@@ -267,6 +274,9 @@ async function attemptRecordRun(
             ...guard,
           ),
         );
+      }
+      for (const late of t.lateEvaluations) {
+        statements.push(...lateHistoryStatements(db, source, late, input, guard));
       }
       for (const op of t.alertOps) {
         if (op.kind === "resolve") resolveIndexes.push(statements.length);
@@ -300,4 +310,59 @@ async function attemptRecordRun(
       : 0,
     resolvedAlertCount: resolveIndexes.reduce((n, i) => n + changes(i), 0),
   };
+}
+
+// A late evaluation (an overlapping run that committed behind a newer one) belongs before changes
+// already logged. Its entity's changes from this run's time on are rebuilt from the findings, as
+// migration 0019 derived them: one row per run (the worse status if listed twice), not_evaluated
+// skipped, a change wherever the status differs from the evaluation before. Only this entity's
+// history after its last evaluation before the late run is read.
+function lateHistoryStatements(
+  db: D1Database,
+  source: AuditSource,
+  late: { entity_key: string; row: Row; until: string },
+  input: { evaluatedAt: string },
+  guard: unknown[],
+): D1PreparedStatement[] {
+  const src = sourceId(source);
+  const id = source.findingIdentityColumns;
+  const idEq = id.map((c) => `${c} = ?`).join(" AND ");
+  const idValues = id.map((c) => late.row[c] ?? null);
+  const rank = `CASE status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END`;
+  return [
+    db.prepare(
+      `DELETE FROM status_changes
+       WHERE source = ? AND entity_key = ? AND changed_at >= ? AND changed_at <= ? AND ${GUARD}`,
+    ).bind(src, late.entity_key, input.evaluatedAt, late.until, ...guard),
+    db.prepare(
+      `WITH runs AS (
+         SELECT evaluated_at, MIN(run_id) AS run_id,
+           CASE MAX(${rank}) WHEN 2 THEN 'critical' WHEN 1 THEN 'warning' ELSE 'safe' END AS status
+         FROM ${source.findingsTable}
+         WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at <= ?
+           AND evaluated_at >= COALESCE(
+             (SELECT MAX(evaluated_at) FROM ${source.findingsTable}
+              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ?), ?)
+         GROUP BY evaluated_at
+       ), c AS (
+         SELECT evaluated_at, run_id, status,
+           LAG(status) OVER (ORDER BY evaluated_at) AS prev
+         FROM runs
+       )
+       INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
+       SELECT lower(hex(randomblob(16))), ?, ?, c.prev, c.status, c.evaluated_at, c.run_id
+       FROM c
+       WHERE c.evaluated_at >= ? AND c.prev IS NOT c.status AND ${GUARD}`,
+    ).bind(
+      ...idValues,
+      late.until,
+      ...idValues,
+      input.evaluatedAt,
+      input.evaluatedAt,
+      src,
+      late.entity_key,
+      input.evaluatedAt,
+      ...guard,
+    ),
+  ];
 }

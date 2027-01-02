@@ -88,3 +88,36 @@ Deno.test("trend: a read failure makes every source unavailable", async () => {
   assertEquals(unavailableSources.length, 17);
   assertEquals(days.every((d) => !d.hasData), true);
 });
+
+// --- Codex review of #590 ------------------------------------------------------------------------
+
+Deno.test("trend: a never-evaluated entity seen today leaves the days before without data", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", at(17, 12), [ssl("not_evaluated")]);
+  const { days } = await computeTrend(db.asD1(), 3, NOW);
+  assertEquals(days.map((d) => [d.hasData, d.counts.not_evaluated]), [
+    [false, 0],
+    [false, 0],
+    [true, 1],
+  ]);
+});
+
+Deno.test("trend: an entity seen before its first successful evaluation is not_evaluated then", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", at(16, 12), [ssl("not_evaluated")]);
+  await run(db, "security", "ssl_tls", at(17, 12), [ssl("warning")]);
+  const { days } = await computeTrend(db.asD1(), 3, NOW);
+  assertEquals(days.map((d) => d.counts), [counts(0, 0, 0), counts(0, 0, 0, 1), counts(0, 1, 0)]);
+});
+
+Deno.test("trend: a late evaluation across midnight is in the history", async () => {
+  const db = createTestDb();
+  const midnight = Date.UTC(2027, 0, 17);
+  const t = (ms: number) => new Date(midnight + ms).toISOString();
+  await run(db, "security", "ssl_tls", at(16, 6), [ssl("warning")]);
+  await run(db, "security", "ssl_tls", t(1000), [ssl("warning")]); // commits first
+  await run(db, "security", "ssl_tls", t(-1000), [ssl("safe")]); // older, commits later
+  const { days } = await computeTrend(db.asD1(), 3, NOW);
+  assertEquals(days, await legacyTrend(db.asD1(), 3, NOW));
+  assertEquals(days[1].counts, counts(1, 0, 0));
+});

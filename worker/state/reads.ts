@@ -72,6 +72,7 @@ export interface StatusAtEntity {
   source: string;
   entity_key: string;
   last_status: KnownStatus | null;
+  first_seen_at: string | null;
 }
 
 export interface WindowChange {
@@ -88,7 +89,8 @@ export async function stateAndChangesSince(
 ): Promise<{ entities: StatusAtEntity[]; changes: WindowChange[] }> {
   const [entities, changes] = await db.batch([
     db.prepare(
-      `SELECT source, entity_key, last_status FROM entity_state WHERE gone_at IS NULL`,
+      `SELECT source, entity_key, last_status, first_seen_at FROM entity_state
+       WHERE gone_at IS NULL`,
     ),
     db.prepare(
       `SELECT source, entity_key, from_status, changed_at FROM status_changes

@@ -258,6 +258,8 @@ export async function runAuditDigest(
   _trigger: "interactive" | "scheduled",
 ): Promise<{ changeCount: number }> {
   const since = new Date(Date.now() - TWENTY_FOUR_HOURS_MS).toISOString();
-  const { changes } = await computeChanges(env.DB, since);
+  const { changes, unavailableSources } = await computeChanges(env.DB, since);
+  // A failed read is not "nothing changed": throw, so scheduled() reports it (reportJobFailure).
+  if (unavailableSources.length > 0) throw new Error(unavailableSources[0].error);
   return { changeCount: changes.length };
 }
