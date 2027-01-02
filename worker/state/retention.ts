@@ -15,11 +15,13 @@ const PRUNE_TIME_MS = 10_000;
 const horizon = (now: Date) => new Date(now.getTime() - RETAINED_DAYS * DAY_MS).toISOString();
 
 // Every history table and the time column its age is read from (each has an index on it).
-export const HISTORY_TABLES: [table: string, column: string][] = [
-  ...AUDIT_SOURCES.map((s) => [s.findingsTable, "evaluated_at"] as [string, string]),
-  ["status_changes", "changed_at"],
-  ["audit_runs", "evaluated_at"],
-  ["zt_evaluation_runs", "evaluated_at"],
+// audit_runs is indexed on (module, evaluated_at), so it is pruned one module at a time.
+const MODULES = [...new Set(AUDIT_SOURCES.map((s) => s.module))];
+export const HISTORY_TABLES: { table: string; column: string; module?: string }[] = [
+  ...AUDIT_SOURCES.map((s) => ({ table: s.findingsTable, column: "evaluated_at" })),
+  { table: "status_changes", column: "changed_at" },
+  ...MODULES.map((module) => ({ table: "audit_runs", column: "evaluated_at", module })),
+  { table: "zt_evaluation_runs", column: "evaluated_at" },
 ];
 
 export interface PruneResult {
@@ -33,10 +35,15 @@ export async function pruneHistory(
   now: Date,
   clock: () => number = Date.now,
 ): Promise<PruneResult> {
+  // Findings are the evidence migration 0019 derives known state from: never prune them on a schema
+  // without it (the query throws, and scheduled() reports it).
+  await db.prepare(`SELECT 1 FROM state_versions LIMIT 1`).all();
   const cutoff = horizon(now);
   const started = clock();
   let deleted = 0;
-  for (const [table, column] of HISTORY_TABLES) {
+  for (const { table, column, module } of HISTORY_TABLES) {
+    const byModule = module ? "module = ? AND " : "";
+    const params = module ? [module] : [];
     while (true) {
       if (deleted >= PRUNE_BUDGET || clock() - started > PRUNE_TIME_MS) {
         return { deleted, more: true };
@@ -44,8 +51,8 @@ export async function pruneHistory(
       const limit = Math.min(PRUNE_BATCH, PRUNE_BUDGET - deleted);
       const result = await db.prepare(
         `DELETE FROM ${table} WHERE rowid IN (
-           SELECT rowid FROM ${table} WHERE ${column} < ? ORDER BY ${column} LIMIT ?)`,
-      ).bind(cutoff, limit).run();
+           SELECT rowid FROM ${table} WHERE ${byModule}${column} < ? ORDER BY ${column} LIMIT ?)`,
+      ).bind(...params, cutoff, limit).run();
       const changes = result.meta.changes ?? 0;
       deleted += changes;
       if (changes < limit) break;
@@ -54,11 +61,16 @@ export async function pruneHistory(
   return { deleted, more: false };
 }
 
-// data-model.md: an entity absent from every successful run of its module for 90 days is gone. Its
-// known state is kept with gone_at, the change is logged (to_status 'gone'), and an open alert whose
-// alert key has no entity left is closed as 'entity_gone'. Only modules with a non-failed run in the
-// last 90 days are considered, so an outage that fails every run never makes entities disappear.
-// A gone entity that shows up again is a known entity again (recordRun clears gone_at).
+// data-model.md: an entity absent from every successful listing of its source for 90 days is gone.
+// Its known state is kept with gone_at, the change is logged (to_status 'gone'), and an open alert
+// whose alert key has no entity left is closed as 'entity_gone'. The evidence is per source: another
+// entity of the same source was seen in the last 90 days, so its listing worked while this one was
+// missing. A source whose listing failed all that time (even inside partial module runs), or whose
+// entities all disappeared, marks nothing. A gone entity that shows up again is a new entity: a new
+// episode, a new first sighting (record-run.ts, transitions.ts).
+//
+// Each source's writes claim the module's state version first, like recordRun(), so an overlapping
+// run that read the state before them retries instead of committing over them.
 export async function markGone(
   db: D1Database,
   now: Date,
@@ -70,21 +82,23 @@ export async function markGone(
   for (const source of AUDIT_SOURCES) {
     const src = sourceId(source);
     const absent = `source = ? AND gone_at IS NULL AND last_seen_at < ?
-      AND EXISTS (SELECT 1 FROM audit_runs
-                  WHERE module = ? AND outcome <> 'failed' AND evaluated_at >= ?)`;
+      AND EXISTS (SELECT 1 FROM entity_state s WHERE s.source = ? AND s.last_seen_at >= ?)`;
     // The alert key as entity_state stores it: JSON of the key columns (keys.ts), so the
     // (source, alert_key) index serves the lookup.
     const keyOpen = `e.alert_key = json_array(${
       source.alertKeyColumns.map((c) => `a.${c}`).join(", ")
     })`;
-    const [, marked, closing] = await db.batch([
+    const [, , marked, closing] = await db.batch([
+      db.prepare(
+        `UPDATE state_versions SET version = version + 1, writer = 'retention' WHERE module = ?`,
+      ).bind(source.module),
       db.prepare(
         `INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
          SELECT lower(hex(randomblob(16))), source, entity_key, last_status, 'gone', ?, 'retention'
          FROM entity_state WHERE ${absent}`,
-      ).bind(at, src, cutoff, source.module, cutoff),
+      ).bind(at, src, cutoff, src, cutoff),
       db.prepare(`UPDATE entity_state SET gone_at = ? WHERE ${absent}`)
-        .bind(at, src, cutoff, source.module, cutoff),
+        .bind(at, src, cutoff, src, cutoff),
       db.prepare(
         `UPDATE ${source.alertsTable} AS a SET resolved_at = ?, closed_reason = 'entity_gone'
          WHERE a.acknowledged_at IS NULL AND a.resolved_at IS NULL

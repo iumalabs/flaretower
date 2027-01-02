@@ -181,7 +181,11 @@ export function computeTransitions(
   };
   if (listingFailed) return empty;
 
-  const knownByEntity = new Map(known.map((e) => [e.entity_key, e]));
+  // A gone entity that shows up again is a new entity (retention.ts): its old state is not its
+  // previous state, so a problem now opens a new alert.
+  const knownByEntity = new Map(
+    known.filter((e) => e.gone_at === null).map((e) => [e.entity_key, e]),
+  );
   const knownByAlertKey = new Map<string, EntityState[]>();
   for (const e of known) {
     const list = knownByAlertKey.get(e.alert_key) ?? [];

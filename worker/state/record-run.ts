@@ -316,9 +316,10 @@ async function attemptRecordRun(
 // skipped, a change wherever the status differs from the evaluation before (runs with the same time
 // in run_id order). Only this entity's
 // history after its last evaluation before the late run is read.
-// The earliest sighting, also when a late run saw the entity before the known one.
+// The earliest sighting, also when a late run saw the entity before the known one; a gone entity
+// that shows up again is first seen again.
 const FIRST_SEEN_UPDATE = `, first_seen_at = CASE
-                 WHEN entity_state.first_seen_at IS NULL
+                 WHEN entity_state.gone_at IS NOT NULL OR entity_state.first_seen_at IS NULL
                    OR excluded.first_seen_at < entity_state.first_seen_at
                  THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`;
 

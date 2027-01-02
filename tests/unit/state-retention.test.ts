@@ -4,6 +4,7 @@ import { assert, assertEquals } from "@std/assert";
 import { markGone, PRUNE_BUDGET, pruneHistory } from "../../worker/state/retention.ts";
 import { recordRun } from "../../worker/state/record-run.ts";
 import { queryUnifiedAlerts } from "../../worker/modules/audit/inbox.ts";
+import { computeTrend } from "../../worker/modules/audit/trend.ts";
 import { createTestDb, type SqliteD1 } from "./helpers/sqlite-d1.ts";
 import { insertFindings, openAlerts, type SeedRow } from "./helpers/seed-findings.ts";
 
@@ -177,4 +178,118 @@ Deno.test("retention: an alert whose opening finding was pruned still shows a re
   await pruneHistory(db.asD1(), NOW);
   const { alerts } = await queryUnifiedAlerts(db.asD1());
   assertEquals(alerts.map((a) => a.reason), ["still exposed"]);
+});
+
+// --- Codex review of #592 ------------------------------------------------------------------------
+
+Deno.test("gone: a source whose own listing failed for 90 days marks nothing, in a partial run", async () => {
+  const db = createTestDb();
+  await run(db, "storage", "r2_bucket", daysAgo(100), [{
+    bucket_name: "uploads",
+    status: "warning",
+  }]);
+  // Since then the R2 listing fails (marker only) while KV works: partial storage runs.
+  const r = { runId: "storage-now", evaluatedAt: daysAgo(1) };
+  insertFindings(db, "storage", "r2_bucket", r, [{
+    bucket_name: "(unavailable)",
+    status: "not_evaluated",
+  }]);
+  insertFindings(db, "storage", "kv_namespace", r, [{
+    namespace_id: "n1",
+    title: "cache",
+    status: "safe",
+  }]);
+  const result = await recordRun(db.asD1(), { module: "storage", trigger: "scheduled", ...r });
+  assertEquals(result.outcome, "partial");
+  assertEquals(await markGone(db.asD1(), NOW), { gone: 0, closed: 0 });
+  assertEquals(openAlerts(db, "r2_bucket_alerts").length, 1);
+});
+
+Deno.test("gone: marking claims the module's state version, so an overlapping run retries", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("warning")]);
+  await run(db, "exposure", "hostname", daysAgo(1), [host("safe", "kept.example.com")]);
+  const version = () => count(db, `SELECT version FROM state_versions WHERE module = 'exposure'`);
+  const before = version();
+  await markGone(db.asD1(), NOW);
+  assert(version() > before);
+});
+
+Deno.test("gone: an entity back after being gone is new, also when first seen unevaluated", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("warning")]);
+  db.sqlite.exec(`UPDATE exposure_alerts SET acknowledged_at = '${daysAgo(99)}'`);
+  await run(db, "exposure", "hostname", daysAgo(2), [host("safe", "kept.example.com")]);
+  await markGone(db.asD1(), NOW);
+  await run(db, "exposure", "hostname", daysAgo(0.5), [host("not_evaluated")]);
+  assertEquals(
+    db.rows(
+      `SELECT last_status, first_seen_at FROM entity_state WHERE entity_key = '["app.example.com"]'`,
+    ),
+    [{ last_status: null, first_seen_at: daysAgo(0.5) }],
+  );
+  await run(db, "exposure", "hostname", daysAgo(0.25), [host("critical")]);
+  assertEquals(
+    openAlerts(db, "exposure_alerts").map((a) => [a.previous_status, a.current_status]),
+    [
+      [null, "critical"],
+    ],
+  );
+});
+
+Deno.test("retention: the fallback reason must match the alert's current severity", async () => {
+  const db = createTestDb();
+  insertFindings(db, "exposure", "hostname", { runId: "r-old", evaluatedAt: daysAgo(120) }, [
+    { hostname: "app.example.com", status: "warning", reason: "opened long ago" },
+  ]);
+  await recordRun(db.asD1(), {
+    module: "exposure",
+    trigger: "scheduled",
+    runId: "r-old",
+    evaluatedAt: daysAgo(120),
+  });
+  insertFindings(db, "exposure", "hostname", { runId: "r-new", evaluatedAt: daysAgo(0.1) }, [
+    { hostname: "app.example.com", status: "not_evaluated", reason: "could not list routes" },
+  ]);
+  await pruneHistory(db.asD1(), NOW);
+  const { alerts } = await queryUnifiedAlerts(db.asD1());
+  assertEquals(alerts.map((a) => a.reason), ["reason unavailable"]);
+});
+
+Deno.test("retention: nothing is pruned before migration 0019", async () => {
+  const db = createTestDb({ until: "0019" });
+  bulkDns(db, 10, daysAgo(120));
+  let failed = false;
+  await pruneHistory(db.asD1(), NOW).catch(() => failed = true);
+  assertEquals(failed, true);
+  assertEquals(count(db, `SELECT COUNT(*) FROM dns_findings`), 10);
+});
+
+Deno.test("gone: the trend does not count an entity between gone and its return", async () => {
+  const db = createTestDb();
+  const day = (d: number) => new Date(Date.UTC(2027, 0, d, 12));
+  await run(
+    db,
+    "exposure",
+    "hostname",
+    new Date(day(10).getTime() - 100 * 86_400_000).toISOString(),
+    [
+      host("warning"),
+    ],
+  );
+  await run(db, "exposure", "hostname", day(9).toISOString(), [host("safe", "kept.example.com")]);
+  await markGone(db.asD1(), day(10)); // gone on Jan 10
+  await run(db, "exposure", "hostname", day(13).toISOString(), [
+    host("warning"),
+    host("safe", "kept.example.com"),
+  ]);
+  const { days } = await computeTrend(db.asD1(), 6, day(14)); // Jan 9 .. Jan 14, midnights
+  assertEquals(days.map((d) => [d.date, d.counts.warning]), [
+    ["2027-01-09", 1], // stale, not gone yet
+    ["2027-01-10", 1],
+    ["2027-01-11", 0], // gone
+    ["2027-01-12", 0],
+    ["2027-01-13", 0],
+    ["2027-01-14", 1], // back on Jan 13 at noon
+  ]);
 });

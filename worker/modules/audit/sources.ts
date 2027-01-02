@@ -271,7 +271,8 @@ export function reasonSubquery(source: AuditSource, alertAlias: string): string 
     .join(" AND ");
   const current = `COALESCE(${alertAlias}.current_status, ${alertAlias}.new_status)`;
   // After 90 days that finding is pruned (worker/state/retention.ts): fall back to the key's finding
-  // in the source's latest run, which still explains the alert while the problem lasts. Two index
+  // in the source's latest run with the alert's current severity, which still explains the alert
+  // while the problem lasts (otherwise the reason is unavailable, as before). Two index
   // lookups (evaluated_at, run_id); COALESCE evaluates it only when the first is missing.
   return `COALESCE(
     (SELECT f.reason FROM ${source.findingsTable} f
@@ -282,7 +283,6 @@ export function reasonSubquery(source: AuditSource, alertAlias: string): string 
     (SELECT f.reason FROM ${source.findingsTable} f
       WHERE f.run_id = (SELECT run_id FROM ${source.findingsTable}
                         ORDER BY evaluated_at DESC LIMIT 1)
-        AND ${equalities}
-      ORDER BY f.status = ${current} DESC
+        AND ${equalities} AND f.status = ${current}
       LIMIT 1))`;
 }

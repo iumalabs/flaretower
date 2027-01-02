@@ -84,6 +84,7 @@ export interface WindowChange {
   source: string;
   entity_key: string;
   from_status: KnownStatus | null;
+  to_status: KnownStatus | "gone";
   changed_at: string;
 }
 
@@ -98,7 +99,7 @@ export async function stateAndChangesSince(
        WHERE gone_at IS NULL`,
     ),
     db.prepare(
-      `SELECT source, entity_key, from_status, changed_at FROM status_changes
+      `SELECT source, entity_key, from_status, to_status, changed_at FROM status_changes
        WHERE changed_at > ? ORDER BY changed_at DESC, rowid DESC`,
     ).bind(since),
   ]);
