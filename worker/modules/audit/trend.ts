@@ -58,7 +58,13 @@ function tallyBySource(
     last_status: string | null;
     first_seen_at: string | null;
   }[],
-  changes: { source: string; entity_key: string; from_status: string | null; changed_at: string }[],
+  changes: {
+    source: string;
+    entity_key: string;
+    from_status: string | null;
+    to_status: string;
+    changed_at: string;
+  }[],
   boundaries: Date[],
 ): Map<string, Map<string, PostureCounts>> {
   // Entity status by source; null = not seen yet at the boundary being built.
@@ -70,7 +76,12 @@ function tallyBySource(
     state.set(e.source, bySource);
     firstSeen.set(`${e.source}\n${e.entity_key}`, e.first_seen_at);
   }
+  // Entities whose 'gone' change was undone: before it they existed (seen at least 90 days before
+  // being marked gone), whatever first_seen_at says after a return (retention.ts: a returning
+  // entity is first seen again).
+  const beforeGone = new Set<string>();
   const seenBy = (source: string, key: string, at: string) => {
+    if (beforeGone.has(`${source}\n${key}`)) return true;
     const first = firstSeen.get(`${source}\n${key}`);
     return first === undefined || first === null || first <= at;
   };
@@ -82,6 +93,7 @@ function tallyBySource(
       const c = changes[i];
       const bySource = state.get(c.source) ?? new Map<string, string | null>();
       bySource.set(c.entity_key, c.from_status ?? "not_evaluated");
+      if (c.to_status === "gone") beforeGone.add(`${c.source}\n${c.entity_key}`);
       state.set(c.source, bySource);
     }
     for (const [source, bySource] of state) {

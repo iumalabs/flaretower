@@ -32,22 +32,23 @@ const SOURCE_BY_ID = new Map(AUDIT_SOURCES.map((s) => [sourceId(s), s]));
 // The state at a cutoff is the from_status of each entity's earliest change after it; an entity
 // without a change after the cutoff still has its current status, so it did not change. Entities
 // never evaluated (last_status NULL) have no change to report: a move into not_evaluated is not a
-// change (owner decision, plan.md).
+// change (owner decision, plan.md). An entity whose first change after the cutoff is 'gone' existed
+// at the cutoff, even when it came back later as a new entity (first_seen_at after the cutoff).
 export async function changedSince(db: D1Database, since: string): Promise<EntityChange[]> {
   const { results } = await db.prepare(
     // MATERIALIZED: select the changes after the cutoff through the changed_at index first; left to
     // itself the planner walks the whole table in (source, entity_key) order for the window.
     `WITH recent AS MATERIALIZED (
-       SELECT rowid AS seq, source, entity_key, from_status, changed_at
+       SELECT rowid AS seq, source, entity_key, from_status, to_status, changed_at
        FROM status_changes WHERE changed_at > ?
      ), first AS (
-       SELECT source, entity_key, from_status,
+       SELECT source, entity_key, from_status, to_status,
          ROW_NUMBER() OVER (PARTITION BY source, entity_key ORDER BY changed_at, seq) AS rn
        FROM recent
      )
      SELECT f.source, e.identity_json, e.last_status,
-       CASE WHEN f.from_status IS NULL AND e.first_seen_at <= ? THEN 'not_evaluated'
-            ELSE f.from_status END AS from_status
+       CASE WHEN f.from_status IS NULL AND (e.first_seen_at <= ? OR f.to_status = 'gone')
+            THEN 'not_evaluated' ELSE f.from_status END AS from_status
      FROM first f
      JOIN entity_state e ON e.source = f.source AND e.entity_key = f.entity_key
      WHERE f.rn = 1 AND e.last_status IS NOT NULL AND f.from_status IS NOT e.last_status`,
@@ -84,6 +85,7 @@ export interface WindowChange {
   source: string;
   entity_key: string;
   from_status: KnownStatus | null;
+  to_status: KnownStatus | "gone";
   changed_at: string;
 }
 
@@ -98,7 +100,7 @@ export async function stateAndChangesSince(
        WHERE gone_at IS NULL`,
     ),
     db.prepare(
-      `SELECT source, entity_key, from_status, changed_at FROM status_changes
+      `SELECT source, entity_key, from_status, to_status, changed_at FROM status_changes
        WHERE changed_at > ? ORDER BY changed_at DESC, rowid DESC`,
     ).bind(since),
   ]);

@@ -190,6 +190,18 @@ async function attemptRecordRun(
   );
   const outcome = runOutcome(transitions);
   const guard = [input.module, version + 1, input.runId];
+  // Read after the version, so the guard covers it like the reads above.
+  const baselines = outcome === "failed" ? [] : await Promise.all(
+    sources.map((s, i) =>
+      lateBaselines(
+        reader,
+        s,
+        transitions[i].lateEvaluations.map((late) => late.entity_key),
+        input.evaluatedAt,
+        hasFirstSeen,
+      )
+    ),
+  );
 
   const statements: D1PreparedStatement[] = [
     db.prepare(
@@ -274,7 +286,8 @@ async function attemptRecordRun(
         );
       }
       for (const late of t.lateEvaluations) {
-        statements.push(...lateHistoryStatements(db, source, late, input, guard));
+        const baseline = baselines[i].get(late.entity_key) ?? { status: null, episodeStart: "" };
+        statements.push(...lateHistoryStatements(db, source, late, baseline, input, guard));
       }
       for (const op of t.alertOps) {
         if (op.kind === "resolve") resolveIndexes.push(statements.length);
@@ -316,9 +329,10 @@ async function attemptRecordRun(
 // skipped, a change wherever the status differs from the evaluation before (runs with the same time
 // in run_id order). Only this entity's
 // history after its last evaluation before the late run is read.
-// The earliest sighting, also when a late run saw the entity before the known one.
+// The earliest sighting, also when a late run saw the entity before the known one; a gone entity
+// that shows up again is first seen again.
 const FIRST_SEEN_UPDATE = `, first_seen_at = CASE
-                 WHEN entity_state.first_seen_at IS NULL
+                 WHEN entity_state.gone_at IS NOT NULL OR entity_state.first_seen_at IS NULL
                    OR excluded.first_seen_at < entity_state.first_seen_at
                  THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`;
 
@@ -335,10 +349,62 @@ async function hasFirstSeenColumn(db: D1DatabaseSession | D1Database): Promise<b
   }
 }
 
+export interface LateBaseline {
+  /** The known status just before the late run, when no retained finding says it. */
+  status: KnownStatus | null;
+  /** The entity's latest 'gone' change before the late run: its episode starts after it. */
+  episodeStart: string;
+}
+
+// For each late evaluation, in one request per source: the status the change log reached before the
+// late run, else the status its first later change moved from, else (no change retained at all) the
+// known status, which then held all along — for when the finding that set it is older than the
+// retained history (retention.ts prunes findings after 90 days). null for an entity first seen
+// after that time, or back after being gone; findings before a 'gone' change belong to an earlier
+// episode and are left out of the replay.
+async function lateBaselines(
+  db: D1DatabaseSession,
+  source: AuditSource,
+  entityKeys: string[],
+  at: string,
+  hasFirstSeen: boolean,
+): Promise<Map<string, LateBaseline>> {
+  const byKey = new Map<string, LateBaseline>();
+  if (entityKeys.length === 0) return byKey;
+  const changes = `FROM status_changes WHERE source = ?1 AND entity_key = k.value`;
+  const { results } = await db.prepare(
+    `SELECT k.value AS entity_key,
+       (SELECT to_status ${changes} AND changed_at < ?2
+        ORDER BY changed_at DESC LIMIT 1) AS before_status,
+       (SELECT COALESCE(from_status, '') ${changes} AND changed_at >= ?2
+        ORDER BY changed_at LIMIT 1) AS after_from,
+       (SELECT MAX(changed_at) ${changes} AND to_status = 'gone' AND changed_at < ?2) AS gone_at,
+       e.last_status, ${hasFirstSeen ? "e.first_seen_at" : "NULL"} AS first_seen_at
+     FROM json_each(?3) k
+     LEFT JOIN entity_state e ON e.source = ?1 AND e.entity_key = k.value`,
+  ).bind(sourceId(source), at, JSON.stringify(entityKeys)).all<{
+    entity_key: string;
+    before_status: KnownStatus | "gone" | null;
+    after_from: KnownStatus | "" | null;
+    gone_at: string | null;
+    last_status: KnownStatus | null;
+    first_seen_at: string | null;
+  }>();
+  for (const r of results) {
+    let status: KnownStatus | null;
+    if (r.before_status !== null) status = r.before_status === "gone" ? null : r.before_status;
+    else if (r.after_from !== null) status = r.after_from === "" ? null : r.after_from;
+    else status = r.first_seen_at !== null && r.first_seen_at < at ? r.last_status : null;
+    byKey.set(r.entity_key, { status, episodeStart: r.gone_at ?? "" });
+  }
+  return byKey;
+}
+
 function lateHistoryStatements(
   db: D1Database,
   source: AuditSource,
   late: { entity_key: string; row: Row; until: string },
+  baseline: LateBaseline,
   input: { evaluatedAt: string },
   guard: unknown[],
 ): D1PreparedStatement[] {
@@ -363,13 +429,15 @@ function lateHistoryStatements(
            CASE MAX(${rank}) WHEN 2 THEN 'critical' WHEN 1 THEN 'warning' ELSE 'safe' END AS status
          FROM ${source.findingsTable}
          WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at <= ? AND ${committed}
+           AND evaluated_at > ?
            AND evaluated_at >= COALESCE(
              (SELECT MAX(evaluated_at) FROM ${source.findingsTable}
-              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ? AND ${committed}), ?)
+              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ? AND ${committed}
+                AND evaluated_at > ?), ?)
          GROUP BY evaluated_at, run_id
        ), c AS (
          SELECT evaluated_at, run_id, status,
-           LAG(status) OVER (ORDER BY evaluated_at, run_id) AS prev
+           LAG(status, 1, ?) OVER (ORDER BY evaluated_at, run_id) AS prev
          FROM runs
        )
        INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
@@ -379,9 +447,12 @@ function lateHistoryStatements(
     ).bind(
       ...idValues,
       late.until,
+      baseline.episodeStart,
       ...idValues,
       input.evaluatedAt,
+      baseline.episodeStart,
       input.evaluatedAt,
+      baseline.status,
       src,
       late.entity_key,
       input.evaluatedAt,

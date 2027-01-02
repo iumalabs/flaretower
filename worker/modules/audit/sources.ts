@@ -269,9 +269,20 @@ export function reasonSubquery(source: AuditSource, alertAlias: string): string 
   const equalities = source.alertKeyColumns
     .map((c) => `f.${c} = ${alertAlias}.${c}`)
     .join(" AND ");
-  return `(SELECT f.reason FROM ${source.findingsTable} f
-            WHERE f.evaluated_at = COALESCE(${alertAlias}.status_changed_at, ${alertAlias}.detected_at)
-              AND ${equalities}
-            ORDER BY f.status = COALESCE(${alertAlias}.current_status, ${alertAlias}.new_status) DESC
-            LIMIT 1)`;
+  const current = `COALESCE(${alertAlias}.current_status, ${alertAlias}.new_status)`;
+  // After 90 days that finding is pruned (worker/state/retention.ts): fall back to the key's finding
+  // in the source's latest run with the alert's current severity, which still explains the alert
+  // while the problem lasts (otherwise the reason is unavailable, as before). Two index
+  // lookups (evaluated_at, run_id); COALESCE evaluates it only when the first is missing.
+  return `COALESCE(
+    (SELECT f.reason FROM ${source.findingsTable} f
+      WHERE f.evaluated_at = COALESCE(${alertAlias}.status_changed_at, ${alertAlias}.detected_at)
+        AND ${equalities}
+      ORDER BY f.status = ${current} DESC
+      LIMIT 1),
+    (SELECT f.reason FROM ${source.findingsTable} f
+      WHERE f.run_id = (SELECT run_id FROM ${source.findingsTable}
+                        ORDER BY evaluated_at DESC LIMIT 1)
+        AND ${equalities} AND f.status = ${current}
+      LIMIT 1))`;
 }
