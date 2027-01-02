@@ -32,6 +32,13 @@ production on 2027-01-02:
 This feature makes "what FlareTower currently knows about each entity" and "which alerts are open"
 explicit, so that neither depends on whether the last run succeeded or on how long the history is.
 
+## Clarifications
+
+### Session 2027-01-02
+
+- Q: How long is finding history kept? → A: 90 days of every run; older history, status changes
+  included, is removed (#583).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One alert per real problem (Priority: P1)
@@ -242,8 +249,8 @@ resolved alerts mixed in), run the migration, and check the results below.
 **Retention**
 
 - **FR-014**: The system MUST remove finding history older than the retention period of
-  [NEEDS CLARIFICATION: how long is finding history kept? Proposed default: 90 days of every run,
-  and every status change kept for the same period] automatically from the scheduled handler.
+  90 days (every run inside the period is kept; nothing older is kept, status changes included)
+  automatically from the scheduled handler.
 - **FR-015**: Removal MUST run in bounded batches per scheduled run so that the audits of the same
   run always complete, and a removal failure MUST NOT fail the audits; it MUST be reported to error
   monitoring.

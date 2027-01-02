@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- One open marker: FR-014, the retention period (also asked in #583). Waiting for the owner.
+- FR-014 retention period resolved by the owner on 2027-01-02: 90 days.
 - The Background section and a few requirements name existing tables (`dns_alerts`, `audit_log`) and
   constitution principles to tie the spec to production evidence and governance, as earlier specs in
   this repository do. No storage design, schema or query approach is prescribed; that is left to
