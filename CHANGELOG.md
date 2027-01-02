@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/iumalabs/flaretower/compare/v1.18.1...v1.19.0) (2027-01-02)
+
+
+### Features
+
+* **audit:** keep one open alert per entity through failed runs and data gaps ([#587](https://github.com/iumalabs/flaretower/issues/587)) ([9c9294d](https://github.com/iumalabs/flaretower/commit/9c9294ddbfddbadfca98fe3c6e4ad064501553d1))
+
 ## [1.18.1](https://github.com/iumalabs/flaretower/compare/v1.18.0...v1.18.1) (2026-12-26)
 
 
