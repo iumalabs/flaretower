@@ -306,36 +306,40 @@ as `changedSince`, `stateAndChangesSince` and `effectiveSince` (90 days, the ret
 
 **Goal**: history older than 90 days is pruned in small batches from the scheduled handler.
 
+**Order (proposed during implementation, pending the owner's review of this PR)**: PR 4 ships
+before PR 3, because PR 3's summary and badge counts (T034, T039) need the "gone" rule so that they
+do not count deleted resources.
+
 **Independent Test**: seed history older than 90 days, call the scheduled handler repeatedly, check
 spec US4.
 
 ### Tests for User Story 4
 
-- [ ] T048 [P] [US4] Write `tests/unit/state-retention.test.ts`: rows older than 90 days in every
+- [x] T048 [P] [US4] Write `tests/unit/state-retention.test.ts`: rows older than 90 days in every
       findings table, `status_changes`, `audit_runs` and `zt_evaluation_runs` disappear over several
       calls, at most 500 per statement and 20,000 per call; nothing newer is removed; alerts,
       `entity_state`, `users`, `audit_log` are untouched (FR-016)
-- [ ] T049 [P] [US4] Add to `tests/unit/scheduled.test.ts`: a pruning error is reported with
+- [x] T049 [P] [US4] Add to `tests/unit/scheduled.test.ts`: a pruning error is reported with
       `reportJobFailure` and the audits of the same run still completed (US4 scenario 4)
-- [ ] T050 [P] [US4] Add to `tests/unit/state-retention.test.ts`: an entity absent from every
+- [x] T050 [P] [US4] Add to `tests/unit/state-retention.test.ts`: an entity absent from every
       non-failed run for 90 days gets `gone_at`, a `status_changes` row `to_status = 'gone'`, and
       its open alert `closed_reason = 'entity_gone'`
 
 ### Implementation for User Story 4
 
-- [ ] T051 [US4] Implement `pruneHistory(env, now)` in `worker/state/retention.ts` with
+- [x] T051 [US4] Implement `pruneHistory(env, now)` in `worker/state/retention.ts` with
       `DELETE … WHERE id IN (SELECT id … WHERE evaluated_at < ? ORDER BY evaluated_at LIMIT 500)`
       per table up to the 20 k budget (research §5), and `markGone(env, now)`
-- [ ] T052 [US4] Call `markGone` and `pruneHistory` after the digest in `scheduled()` in
+- [x] T052 [US4] Call `markGone` and `pruneHistory` after the digest in `scheduled()` in
       `worker/index.ts`, each in its own try/catch reported with `reportJobFailure`
-- [ ] T053 [US4] Document the 90-day retention, what is kept and the "gone" rule in `README.md`
+- [x] T053 [US4] Document the 90-day retention, what is kept and the "gone" rule in `README.md`
       (FR-017)
 
 ---
 
 ## Phase 9: Polish & Cross-Cutting Concerns (PR 4)
 
-- [ ] T054 [P] Add a changelog note for the digest/trend semantic change (data gaps are no longer
+- [x] T054 [P] Add a changelog note for the digest/trend semantic change (data gaps are no longer
       changes) in the PR description used by release-please
 - [ ] T055 Run `deno fmt --check && deno lint && deno task test` and the Playwright suite, as in
       [quickstart.md](quickstart.md)

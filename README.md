@@ -57,6 +57,7 @@ page's own sample panel uses) — not a real Cloudflare account.
 - ⚠️ Required manual steps:
   [restrict Preview URLs](#-required-manual-post-deploy-step-restrict-preview-urls),
   [scope Access to `/app/*` and `/api/*`](#-required-manual-step-scope-access-to-the-app-and-api-paths)
+- [Data retention](#data-retention)
 - [Deployment](#deployment)
 - [Releases](#releases)
 - [License](#license)
@@ -111,6 +112,7 @@ None of these add a new Cloudflare API token scope unless noted.
 | [026 Workers Inventory Layout](specs/026-workers-inventory-layout/)             | Header toolbar (search, environment filter) and a repositioned status column                                                                                                                                                                                                                                                                                                         |
 | [027 Overview Dashboard Redesign](specs/027-overview-dashboard-redesign/)       | Header context row, plain-language finding reasons, a 14-day exposure trend chart                                                                                                                                                                                                                                                                                                    |
 | [028 Public Entry, Docs & Sign-In](specs/028-public-entry-landing-docs-signin/) | A public landing page and documentation page at `/`/`/docs`, plus a "Sign in" hand-off to Cloudflare Access. The authenticated app (Overview included) moved under `/app` (issue #516) shortly after, so Access protects one simple path pattern instead of an exclusion policy — see the [required manual step](#-required-manual-step-scope-access-to-the-app-and-api-paths) below |
+| [029 Findings State Model](specs/029-findings-state-model/)                     | One known state per entity and at most one open alert per entity: data gaps and failed runs no longer open or resolve alerts, and an alert escalates in place. The digest and the trend read bounded data, and history is kept for 90 days ([Data retention](#data-retention))                                                                                                       |
 
 ## Prerequisites
 
@@ -302,6 +304,27 @@ After the first deploy:
 Skipping this step (or leaving the old "protect everything" policy in place) doesn't break anything
 for an already-authenticated operator, but it means a signed-out visitor hits Access's own challenge
 page at `/` instead of ever seeing FlareTower's landing page.
+
+## Data retention
+
+FlareTower keeps **90 days** of audit history. After each hourly run, the scheduled handler removes
+older rows in batches of 500, at most 20,000 rows or about 10 seconds per hour, so pruning never
+crowds out the audits. A backlog clears over the following hours.
+
+| Pruned after 90 days                                                                  | Kept                                                                  |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Findings of every module (`*_findings`)                                               | Alerts, open and closed, with their acknowledgements                  |
+| Status changes (`status_changes`), which feed the "what changed" digest and the trend | The known state of each entity (`entity_state`)                       |
+| Run records (`audit_runs`, `zt_evaluation_runs`)                                      | Users and roles (`users`), and the FlareTower audit log (`audit_log`) |
+
+So the "what changed" digest looks back at most 90 days. An older `since` is answered from 90 days
+ago, and the response says so in `effective_since`.
+
+**Gone entities.** An entity (a hostname, a DNS record, a bucket…) that no successful run of its
+module has seen for 90 days is marked as gone. The change is logged, and an open alert for it is
+closed with the reason `entity_gone`, not as resolved or acknowledged. A module whose every run
+failed in that time marks nothing. An entity that shows up again is known again, and a problem opens
+a new alert.
 
 ## Deployment
 

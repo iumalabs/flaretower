@@ -33,9 +33,16 @@ Deno.test("the scheduled handler finishes only when every audit has (issue #546)
     "storage scheduled run",
     "security scheduled run",
     "audit digest",
+    "entity retention",
+    "history retention",
   ];
   assertEquals(jobs.filter((job) => !ended.some((line) => line.startsWith(job))), []);
-  assertEquals(ended.at(-1)?.startsWith("audit digest"), true);
+  // specs/029 US4: retention runs after the digest, and its failures are reported like any job's
+  // (reportJobFailure logs them) without stopping the audits of the same run.
+  const last = (job: string) => ended.findLastIndex((line) => line.startsWith(job));
+  assertEquals(last("audit digest") < last("entity retention"), true);
+  assertEquals(last("entity retention") < last("history retention"), true);
+  assertEquals(ended.at(-1)?.startsWith("history retention"), true);
 });
 
 Deno.test("reading the latest run never scans a findings table", () => {
