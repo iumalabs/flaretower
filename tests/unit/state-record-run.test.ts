@@ -302,3 +302,26 @@ Deno.test("missing state tables (code before migration) skip state writes withou
   assertEquals(result.outcome, null);
   assertEquals(db.rows(`SELECT id FROM exposure_alerts`).length, 0);
 });
+
+// issue #470: the run's findings and the known state are read from the primary, never from a
+// replica that may lag behind the write this run just made.
+Deno.test("recordRun reads through a first-primary session", async () => {
+  const db = createTestDb();
+  let constraint: string | undefined;
+  const d1 = db.asD1();
+  const spy = Object.assign(Object.create(d1), {
+    withSession(c: string) {
+      constraint = c;
+      return d1;
+    },
+    prepare: (sql: string) => d1.prepare(sql),
+    batch: (s: D1PreparedStatement[]) => d1.batch(s),
+  }) as D1Database;
+  await recordRun(spy, {
+    module: "exposure",
+    trigger: "scheduled",
+    runId: "r1",
+    evaluatedAt: hour(1),
+  });
+  assertEquals(constraint, "first-primary");
+});

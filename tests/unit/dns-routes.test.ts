@@ -1,10 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { Hono } from "hono";
-import {
-  dnsRoutes,
-  previousStatusReader,
-  runDnsEvaluation,
-} from "../../worker/modules/dns/routes.ts";
+import { dnsRoutes, runDnsEvaluation } from "../../worker/modules/dns/routes.ts";
 
 // A stateful in-memory D1 stand-in: INSERT statements commit straight into
 // the relevant in-memory table on bind() (routes.ts always immediately
@@ -146,29 +142,6 @@ function createMockD1(): D1Database {
     },
   } as unknown as D1Database;
 }
-
-// issue #470 (same class as #465, fixed for storage/security first) —
-// getPreviousDnsStatuses/getOpenDnsAlerts only ever receive a
-// D1DatabaseSession (never env.DB directly), so this proves the one thing
-// type-checking can't: that previousStatusReader() actually opens a
-// "first-primary" session rather than, say, the default constraint or no
-// session at all.
-Deno.test("previousStatusReader - opens a first-primary D1 session, not env.DB directly", () => {
-  let sessionConstraint: string | undefined;
-  const fakeSession = {} as D1DatabaseSession;
-  const db = {
-    withSession(constraint: string) {
-      sessionConstraint = constraint;
-      return fakeSession;
-    },
-  } as unknown as D1Database;
-  const env = { DB: db, CF_ACCOUNT_ID: "acct-1", CF_API_TOKEN: "fake-token" };
-
-  const reader = previousStatusReader(env);
-
-  assertEquals(sessionConstraint, "first-primary");
-  assertEquals(reader, fakeSession);
-});
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

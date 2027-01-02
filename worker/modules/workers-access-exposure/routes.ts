@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { buildWorkerInventory, listAccessApplications } from "./inventory.ts";
 import { evaluateInventory } from "./evaluate.ts";
-import { diffForAlerts, type OpenAlert, resolveForAlerts } from "./alerts.ts";
-import type { ExposureStatus, WorkerEvaluation } from "./types.ts";
+import type { WorkerEvaluation } from "./types.ts";
+import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 
 interface Env {
   DB: D1Database;
@@ -32,50 +32,10 @@ export const exposureRoutes = new Hono<{ Bindings: Env }>();
 // for a convergence-scale fix.
 const NO_HOSTNAMES_MARKER_HOSTNAME = "(no public hostnames)";
 
-// issue #470 (same class as #465, already fixed for storage/security) — D1
-// read queries can be served by a read replica that lags behind the
-// primary (Cloudflare's documented D1 replication behavior). Both reads
-// below run in a fresh Worker invocation every time (the scheduled hourly
-// run, or a manual/account-wide RE-SCAN), so a stale replica means "the
-// most recent run"/"currently open alerts" silently isn't accurate — some
-// OTHER, still-more-recent invocation's write hasn't propagated to
-// whichever replica this read landed on yet. `env.DB.withSession
-// ("first-primary")` forces this invocation's first query to hit the
-// primary (which always has every committed write), eliminating that lag
-// for exactly the reads that need it. The batched INSERT/UPDATE statements
-// later in this file are unaffected — D1 writes always go to the primary
-// regardless of session.
-export function previousStatusReader(env: Env): D1DatabaseSession {
-  return env.DB.withSession("first-primary");
-}
-
-// The most recent run's per-hostname status, read BEFORE the current run is
-// inserted — this is what diffForAlerts() compares the new results against.
-async function getPreviousStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, ExposureStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT hostname, status FROM exposure_findings
-     WHERE run_id = (SELECT run_id FROM exposure_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ hostname: string; status: ExposureStatus }>();
-
-  return new Map(rows.map((r) => [r.hostname, r.status]));
-}
-
-// issue #481 — every alert still open (unacknowledged, unresolved), read
-// BEFORE the current run so resolveForAlerts (alerts.ts) can decide which
-// of them the run that's about to be inserted just resolved.
-async function getOpenAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, hostname FROM exposure_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
 // Shared by POST /evaluate (interactive) and the scheduled handler (T030) —
 // constitution Principle III: no divergent logic between the two entry
-// points, so this is the one place that runs an evaluation, persists
-// findings, and records new-vs-repeat alerts (FR-008/FR-009).
+// points, so this is the one place that runs an evaluation and persists
+// findings; recordRun() (worker/state/) then updates known state and alerts.
 export async function runEvaluation(
   env: Env,
   trigger: "interactive" | "scheduled",
@@ -84,17 +44,15 @@ export async function runEvaluation(
     runId: string;
     evaluatedAt: string;
     results: WorkerEvaluation[];
+    outcome: RunOutcome | null;
     newAlertCount: number;
     resolvedAlertCount: number;
   }
 > {
   const creds = { accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_API_TOKEN };
-  const reader = previousStatusReader(env);
-  const [inventory, apps, previousStatuses, openAlerts] = await Promise.all([
+  const [inventory, apps] = await Promise.all([
     buildWorkerInventory(creds),
     listAccessApplications(creds),
-    getPreviousStatuses(reader),
-    getOpenAlerts(reader),
   ]);
   const results = evaluateInventory(inventory, apps);
 
@@ -150,35 +108,23 @@ export async function runEvaluation(
     await env.DB.batch(findingStatements);
   }
 
-  const newAlerts = diffForAlerts(results, previousStatuses);
-  const alertStatements = newAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO exposure_alerts
-         (id, hostname, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(crypto.randomUUID(), a.hostname, a.previousStatus, a.newStatus, runId, evaluatedAt)
-  );
-
-  // issue #481 — auto-resolve any open alert whose hostname recovered.
-  const resolvedIds = resolveForAlerts(results, openAlerts);
-  const resolveStatements = resolvedIds.map((id) =>
-    env.DB.prepare(`UPDATE exposure_alerts SET resolved_at = ? WHERE id = ?`).bind(
-      evaluatedAt,
-      id,
-    )
-  );
-
-  const allAlertStatements = [...alertStatements, ...resolveStatements];
-  if (allAlertStatements.length > 0) {
-    await env.DB.batch(allAlertStatements);
-  }
+  // specs/029-findings-state-model: known state and alerts come from the shared state module,
+  // which reads this run's rows back and opens, escalates or resolves alerts from evaluated
+  // statuses only (a failed or partial run never re-opens a known problem).
+  const { outcome, openedAlertCount, resolvedAlertCount } = await recordRun(env.DB, {
+    module: "exposure",
+    trigger,
+    runId,
+    evaluatedAt,
+  });
 
   return {
     runId,
     evaluatedAt,
     results,
-    newAlertCount: newAlerts.length,
-    resolvedAlertCount: resolvedIds.length,
+    outcome,
+    newAlertCount: openedAlertCount,
+    resolvedAlertCount,
   };
 }
 
@@ -288,13 +234,16 @@ interface AlertRow {
   hostname: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
 
 exposureRoutes.get("/alerts", async (c) => {
   const { results: rows } = await c.env.DB.prepare(
-    `SELECT id, hostname, previous_status, new_status, detected_at, acknowledged_at
+    `SELECT id, hostname, previous_status, new_status, current_status, status_changed_at,
+            detected_at, acknowledged_at
      FROM exposure_alerts
      WHERE acknowledged_at IS NULL AND resolved_at IS NULL
      ORDER BY detected_at DESC`,
@@ -306,6 +255,9 @@ exposureRoutes.get("/alerts", async (c) => {
       hostname: r.hostname,
       previous_status: r.previous_status,
       new_status: r.new_status,
+      // specs/029 contracts/api.md: the severity now (an alert escalates in place).
+      current_status: r.current_status ?? r.new_status,
+      status_changed_at: r.status_changed_at,
       detected_at: r.detected_at,
       acknowledged_at: r.acknowledged_at,
     })),
