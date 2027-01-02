@@ -28,10 +28,9 @@ for (const source of AUDIT_SOURCES) {
       });
       outcomes.push(result.outcome);
     }
-    // In a module with several sources only this one failed here; the others listed nothing,
-    // which a module with no entities of that kind legitimately does, so the run is partial.
-    const single = AUDIT_SOURCES.filter((s) => s.module === source.module).length === 1;
-    assertEquals(outcomes, ["complete", single ? "failed" : "partial", "complete"]);
+    // No entity listed and a listing failed: failed, even in a module whose other sources
+    // wrote nothing (e.g. Pages domains when the projects could not be listed).
+    assertEquals(outcomes, ["complete", "failed", "complete"]);
     const open = openAlerts(db, source.alertsTable);
     assertEquals(open.length, 1);
     assertEquals(open[0].detected_at, hour(1));

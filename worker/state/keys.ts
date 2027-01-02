@@ -22,19 +22,22 @@ export function identityJson(source: AuditSource, row: Row): string {
   return JSON.stringify(obj);
 }
 
-// Every module writes rows that are not entities: a failed listing ("(unavailable)") and markers
-// such as DNS "(empty)" / "(zone)" or exposure "(no public hostnames)". They all put a value in
-// parentheses into an alert key column, which no real hostname, record name, id or project name
-// can be. Migration 0019 uses the same rule (`NOT LIKE '(%)'`).
+// Every module writes rows that are not entities: a failed listing ("(unavailable)", DNS "(zone)"
+// for a zone whose records could not be listed, exposure "<name>.<unknown>.workers.dev" when the
+// account subdomain could not be read) and markers of a successful empty listing (DNS "(empty)",
+// exposure "(no public hostnames)"). Each puts a value in parentheses, or "<unknown>", into an alert
+// key column, which no real hostname, record name, id or project name can contain. Migration 0019
+// uses the same rule (`NOT LIKE '(%)' AND NOT LIKE '%<unknown>%'`).
 function isPlaceholderValue(value: unknown): boolean {
-  return typeof value === "string" && value.startsWith("(") && value.endsWith(")");
+  return typeof value === "string" &&
+    ((value.startsWith("(") && value.endsWith(")")) || value.includes("<unknown>"));
 }
 
 export function isPlaceholderRow(source: AuditSource, row: Row): boolean {
   return source.alertKeyColumns.some((c) => isPlaceholderValue(row[c]));
 }
 
-// The source's listing failed in this run: its only rows are "(unavailable)" markers.
-export function isListingFailureRow(source: AuditSource, row: Row): boolean {
-  return source.alertKeyColumns.some((c) => row[c] === "(unavailable)");
+// A placeholder that reports a failure rather than an empty listing: it could not be evaluated.
+export function isFailureMarkerRow(source: AuditSource, row: Row): boolean {
+  return isPlaceholderRow(source, row) && row.status === "not_evaluated";
 }

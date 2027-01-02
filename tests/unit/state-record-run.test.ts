@@ -325,3 +325,92 @@ Deno.test("recordRun reads through a first-primary session", async () => {
   });
   assertEquals(constraint, "first-primary");
 });
+
+// --- Regressions from the review of #587 ---------------------------------------------------------
+
+const rec = (content: string, status: SeedRow["status"]): SeedRow => ({
+  zone_name: "example.com",
+  record_name: "api",
+  record_type: "A",
+  content,
+  status,
+});
+
+Deno.test("review: overlapping warning and safe runs end consistent", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", 1, [host("safe")]);
+  const r2 = { runId: "r2", evaluatedAt: hour(2) };
+  const r3 = { runId: "r3", evaluatedAt: hour(3) };
+  insertFindings(db, "exposure", "hostname", r2, [host("warning")]);
+  insertFindings(db, "exposure", "hostname", r3, [host("safe")]);
+  await Promise.all([
+    recordRun(db.asD1(), { module: "exposure", trigger: "interactive", ...r2 }),
+    recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...r3 }),
+  ]);
+  const [s] = state(db, "exposure/hostname");
+  assertEquals(s.last_status, "safe");
+  assertEquals(openAlerts(db, "exposure_alerts").length, 0);
+});
+
+Deno.test("review: a DNS content change during an outage does not orphan the alert", async () => {
+  const db = createTestDb();
+  await run(db, "dns", "record", 1, [rec("A", "warning")]);
+  await run(db, "dns", "record", 2, [rec("B", "not_evaluated")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 1);
+  await run(db, "dns", "record", 3, [rec("B", "safe")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 0);
+});
+
+Deno.test("review: a DNS alert does not resolve without an evaluated safe", async () => {
+  const db = createTestDb();
+  await run(db, "dns", "record", 1, [rec("A", "safe")]);
+  await run(db, "dns", "record", 2, [rec("B", "warning")]);
+  await run(db, "dns", "record", 3, [rec("A", "not_evaluated")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 1);
+  // One record fixed, another unknown: still not resolved.
+  await run(db, "dns", "record", 4, [rec("B", "safe"), rec("C", "not_evaluated")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 1);
+  await run(db, "dns", "record", 5, [rec("B", "safe"), rec("C", "safe")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 0);
+});
+
+Deno.test("review: an older DNS result never resolves a newer alert of the same name", async () => {
+  const db = createTestDb();
+  await run(db, "dns", "record", 2, [rec("B", "critical")]);
+  await run(db, "dns", "record", 1, [rec("A", "safe")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 1);
+});
+
+Deno.test("review: a per-zone record listing failure makes the run partial", async () => {
+  const db = createTestDb();
+  const result = await run(db, "dns", "record", 1, [
+    {
+      zone_name: "a.com",
+      record_name: "(unavailable)",
+      record_type: "(zone)",
+      content: "",
+      status: "not_evaluated",
+    },
+    rec("A", "safe"),
+  ]);
+  assertEquals(result.outcome, "partial");
+});
+
+Deno.test("review: an unknown workers.dev hostname is not an entity", async () => {
+  const db = createTestDb();
+  const result = await run(db, "exposure", "hostname", 1, [
+    host("not_evaluated", "billing-api.<unknown>.workers.dev"),
+    host("safe"),
+  ]);
+  assertEquals(state(db, "exposure/hostname").map((s) => s.entity_key), ['["app.example.com"]']);
+  assertEquals(result.outcome, "partial");
+});
+
+Deno.test("review: counts report what was written, not what was attempted", async () => {
+  const db = createTestDb();
+  const opened = await run(db, "exposure", "hostname", 1, [host("warning")]);
+  assertEquals(opened.openedAlertCount, 1);
+  db.sqlite.exec(`UPDATE exposure_alerts SET acknowledged_at = '${hour(1)}'`);
+  const resolved = await run(db, "exposure", "hostname", 2, [host("safe")]);
+  assertEquals(resolved.resolvedAlertCount, 0);
+});

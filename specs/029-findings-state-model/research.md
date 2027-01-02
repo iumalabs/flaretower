@@ -48,6 +48,16 @@ they are the key's entities sharing the newest `last_seen_at`, after it the enti
 run. A DNS record whose content changed leaves its old entity behind with its last status; without
 this rule that stale entity would keep the alert open until it is marked gone.
 
+After review (#587), the decision per alert key in a run is:
+
+- *after* = `safe` only if every entity of the key in this run was evaluated `safe`; a problem if any
+  was evaluated as one; otherwise unknown (nothing happens);
+- resolve and escalate depend on whether the key has an **open alert** (read per source with the
+  state, bounded by the partial unique index), not on a derived "status before";
+- open happens only when there is no open alert and the key's status before the run (its entities
+  in the latest run that evaluated any of them) was none or `safe`;
+- a run older than the key's newest observation changes no alert (DNS keys span several records).
+
 Acknowledgement needs no extra state: an acknowledged alert is not open, and a new alert opens only
 on a transition from none/`safe`, so repeated `warning` runs after an acknowledgement open nothing
 (FR-009). This is also today's behaviour when no data gap happens.
@@ -145,7 +155,12 @@ D1 frees pages of deleted rows for reuse; the file size may not shrink, but it s
 4. creates the partial unique indexes (only possible after step 3);
 5. backfills `entity_state` from history (last evaluated status, `stale_since` from the first
    trailing `not_evaluated` row, `last_seen_at`) and `status_changes` for the last 90 days;
-6. resolves open alerts whose alert key is now known `safe` (`closed_reason = 'resolved'`).
+6. resolves open alerts whose alert key's latest entities are all known `safe` and fresh
+   (`closed_reason = 'resolved'`);
+7. opens an alert for every alert key whose known status is `warning`/`critical` and which has no
+   open alert and whose newest alert was not acknowledged — this recovers alerts a run skipped when
+   the Worker was deployed before the migration (see the deploy-order risk below);
+8. creates `state_versions` (one row per module) for the optimistic lock.
 
 Every statement is idempotent (`INSERT … ON CONFLICT DO NOTHING`, `WHERE closed_reason IS NULL`
 guards), so a re-run changes nothing (FR-020). The heaviest statement is the window backfill over
@@ -157,8 +172,9 @@ Builds deploys in parallel. If the migration lands first, the old code may hit t
 when it inserts a duplicate alert; that module's alert batch fails for that run (findings are already
 written in their own batch) and is reported to FlightDeck. If the code lands first, new code finds
 no `entity_state` table — so the new code checks for the migration (a cheap `SELECT` on
-`entity_state`) and falls back to skipping alert writes for that run with a reported error. The window
-is minutes; both outcomes are visible and self-heal on the next hourly run.
+`entity_state`) and falls back to skipping alert writes for that run with a reported error; step 7 of the migration
+then opens any alert those runs skipped. The window is minutes; both outcomes are visible and
+self-heal.
 
 **Alternatives considered**: seeding state lazily in code on the first run — two code paths for the
 same rule and harder to verify; a separate manual script — not reproducible and not reviewed like a

@@ -3,10 +3,10 @@
 -- per entity. See specs/029-findings-state-model/data-model.md and research.md §6.
 --
 -- Generated from worker/modules/audit/sources.ts (AUDIT_SOURCES); the alert key columns and the
--- placeholder rule (an alert key value in parentheses, e.g. '(unavailable)', marks a failed listing
--- or a marker row, never an entity) must match worker/state/keys.ts.
+-- placeholder rule (an alert key value in parentheses such as '(unavailable)', or containing
+-- '<unknown>', marks a failed listing or a marker row, never an entity) must match worker/state/keys.ts.
 --
--- Steps 1, 2 and 4 change the schema. Steps 3, 5 and 6 change data and are idempotent: running them
+-- Steps 1, 2 and 4 change the schema. Steps 3, 5, 6 and 7 change data and are idempotent: running them
 -- again changes nothing (FR-020). No step writes audit_log or sets acknowledged_at.
 
 -- Step 1: new tables ------------------------------------------------------------------------------
@@ -54,6 +54,21 @@ CREATE TABLE audit_runs (
 );
 
 CREATE INDEX idx_audit_runs_module_evaluated_at ON audit_runs(module, evaluated_at);
+
+-- One row per module: an optimistic lock so that two overlapping runs of a module never both apply
+-- transitions computed from the same old state (worker/state/record-run.ts).
+CREATE TABLE state_versions (
+  module TEXT PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 0,
+  writer TEXT NOT NULL DEFAULT ''
+);
+
+INSERT INTO state_versions (module) VALUES ('exposure') ON CONFLICT (module) DO NOTHING;
+INSERT INTO state_versions (module) VALUES ('dns') ON CONFLICT (module) DO NOTHING;
+INSERT INTO state_versions (module) VALUES ('zero-trust') ON CONFLICT (module) DO NOTHING;
+INSERT INTO state_versions (module) VALUES ('pages') ON CONFLICT (module) DO NOTHING;
+INSERT INTO state_versions (module) VALUES ('storage') ON CONFLICT (module) DO NOTHING;
+INSERT INTO state_versions (module) VALUES ('security') ON CONFLICT (module) DO NOTHING;
 
 -- Step 2: alert severity and close reason ---------------------------------------------------------
 -- current_status: the severity an open alert has now (new_status keeps the one it opened with).
@@ -116,12 +131,19 @@ ALTER TABLE min_tls_alerts ADD COLUMN closed_reason TEXT;
 -- others are closed as 'duplicate' — never as acknowledged (FR-019).
 
 UPDATE exposure_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE exposure_alerts SET current_status = (
-  SELECT d.new_status FROM exposure_alerts d
-  WHERE d.hostname = exposure_alerts.hostname AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS NULL;
+UPDATE exposure_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM exposure_alerts d
+    WHERE d.hostname = exposure_alerts.hostname AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM exposure_alerts d
+    WHERE d.hostname = exposure_alerts.hostname AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM exposure_alerts d
+    WHERE d.hostname = exposure_alerts.hostname AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM exposure_alerts o WHERE o.hostname = exposure_alerts.hostname AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> exposure_alerts.id
+);
 UPDATE exposure_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM exposure_alerts o
@@ -130,12 +152,19 @@ WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS
 );
 
 UPDATE dns_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE dns_alerts SET current_status = (
-  SELECT d.new_status FROM dns_alerts d
-  WHERE d.zone_name = dns_alerts.zone_name AND d.record_name = dns_alerts.record_name AND d.record_type = dns_alerts.record_type AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL;
+UPDATE dns_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM dns_alerts d
+    WHERE d.zone_name = dns_alerts.zone_name AND d.record_name = dns_alerts.record_name AND d.record_type = dns_alerts.record_type AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM dns_alerts d
+    WHERE d.zone_name = dns_alerts.zone_name AND d.record_name = dns_alerts.record_name AND d.record_type = dns_alerts.record_type AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM dns_alerts d
+    WHERE d.zone_name = dns_alerts.zone_name AND d.record_name = dns_alerts.record_name AND d.record_type = dns_alerts.record_type AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM dns_alerts o WHERE o.zone_name = dns_alerts.zone_name AND o.record_name = dns_alerts.record_name AND o.record_type = dns_alerts.record_type AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> dns_alerts.id
+);
 UPDATE dns_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM dns_alerts o
@@ -144,12 +173,19 @@ WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL AND 
 );
 
 UPDATE zt_app_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE zt_app_alerts SET current_status = (
-  SELECT d.new_status FROM zt_app_alerts d
-  WHERE d.app_id = zt_app_alerts.app_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NULL;
+UPDATE zt_app_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM zt_app_alerts d
+    WHERE d.app_id = zt_app_alerts.app_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM zt_app_alerts d
+    WHERE d.app_id = zt_app_alerts.app_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM zt_app_alerts d
+    WHERE d.app_id = zt_app_alerts.app_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM zt_app_alerts o WHERE o.app_id = zt_app_alerts.app_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> zt_app_alerts.id
+);
 UPDATE zt_app_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM zt_app_alerts o
@@ -158,12 +194,19 @@ WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NUL
 );
 
 UPDATE zt_token_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE zt_token_alerts SET current_status = (
-  SELECT d.new_status FROM zt_token_alerts d
-  WHERE d.token_id = zt_token_alerts.token_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS NULL;
+UPDATE zt_token_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM zt_token_alerts d
+    WHERE d.token_id = zt_token_alerts.token_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM zt_token_alerts d
+    WHERE d.token_id = zt_token_alerts.token_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM zt_token_alerts d
+    WHERE d.token_id = zt_token_alerts.token_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM zt_token_alerts o WHERE o.token_id = zt_token_alerts.token_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> zt_token_alerts.id
+);
 UPDATE zt_token_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM zt_token_alerts o
@@ -172,12 +215,19 @@ WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS
 );
 
 UPDATE pages_domain_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE pages_domain_alerts SET current_status = (
-  SELECT d.new_status FROM pages_domain_alerts d
-  WHERE d.project_name = pages_domain_alerts.project_name AND d.domain_name = pages_domain_alerts.domain_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolved_at IS NULL;
+UPDATE pages_domain_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM pages_domain_alerts d
+    WHERE d.project_name = pages_domain_alerts.project_name AND d.domain_name = pages_domain_alerts.domain_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM pages_domain_alerts d
+    WHERE d.project_name = pages_domain_alerts.project_name AND d.domain_name = pages_domain_alerts.domain_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM pages_domain_alerts d
+    WHERE d.project_name = pages_domain_alerts.project_name AND d.domain_name = pages_domain_alerts.domain_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM pages_domain_alerts o WHERE o.project_name = pages_domain_alerts.project_name AND o.domain_name = pages_domain_alerts.domain_name AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> pages_domain_alerts.id
+);
 UPDATE pages_domain_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM pages_domain_alerts o
@@ -186,12 +236,19 @@ WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolv
 );
 
 UPDATE pages_subdomain_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE pages_subdomain_alerts SET current_status = (
-  SELECT d.new_status FROM pages_subdomain_alerts d
-  WHERE d.project_name = pages_subdomain_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.resolved_at IS NULL;
+UPDATE pages_subdomain_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM pages_subdomain_alerts d
+    WHERE d.project_name = pages_subdomain_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM pages_subdomain_alerts d
+    WHERE d.project_name = pages_subdomain_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM pages_subdomain_alerts d
+    WHERE d.project_name = pages_subdomain_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM pages_subdomain_alerts o WHERE o.project_name = pages_subdomain_alerts.project_name AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> pages_subdomain_alerts.id
+);
 UPDATE pages_subdomain_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM pages_subdomain_alerts o
@@ -200,12 +257,19 @@ WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.
 );
 
 UPDATE pages_deployment_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE pages_deployment_alerts SET current_status = (
-  SELECT d.new_status FROM pages_deployment_alerts d
-  WHERE d.project_name = pages_deployment_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alerts.resolved_at IS NULL;
+UPDATE pages_deployment_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM pages_deployment_alerts d
+    WHERE d.project_name = pages_deployment_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM pages_deployment_alerts d
+    WHERE d.project_name = pages_deployment_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM pages_deployment_alerts d
+    WHERE d.project_name = pages_deployment_alerts.project_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM pages_deployment_alerts o WHERE o.project_name = pages_deployment_alerts.project_name AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> pages_deployment_alerts.id
+);
 UPDATE pages_deployment_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM pages_deployment_alerts o
@@ -214,12 +278,19 @@ WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alert
 );
 
 UPDATE r2_bucket_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE r2_bucket_alerts SET current_status = (
-  SELECT d.new_status FROM r2_bucket_alerts d
-  WHERE d.bucket_name = r2_bucket_alerts.bucket_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at IS NULL;
+UPDATE r2_bucket_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM r2_bucket_alerts d
+    WHERE d.bucket_name = r2_bucket_alerts.bucket_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM r2_bucket_alerts d
+    WHERE d.bucket_name = r2_bucket_alerts.bucket_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM r2_bucket_alerts d
+    WHERE d.bucket_name = r2_bucket_alerts.bucket_name AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM r2_bucket_alerts o WHERE o.bucket_name = r2_bucket_alerts.bucket_name AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> r2_bucket_alerts.id
+);
 UPDATE r2_bucket_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM r2_bucket_alerts o
@@ -228,12 +299,19 @@ WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at 
 );
 
 UPDATE kv_namespace_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE kv_namespace_alerts SET current_status = (
-  SELECT d.new_status FROM kv_namespace_alerts d
-  WHERE d.namespace_id = kv_namespace_alerts.namespace_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolved_at IS NULL;
+UPDATE kv_namespace_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM kv_namespace_alerts d
+    WHERE d.namespace_id = kv_namespace_alerts.namespace_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM kv_namespace_alerts d
+    WHERE d.namespace_id = kv_namespace_alerts.namespace_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM kv_namespace_alerts d
+    WHERE d.namespace_id = kv_namespace_alerts.namespace_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM kv_namespace_alerts o WHERE o.namespace_id = kv_namespace_alerts.namespace_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> kv_namespace_alerts.id
+);
 UPDATE kv_namespace_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM kv_namespace_alerts o
@@ -242,12 +320,19 @@ WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolv
 );
 
 UPDATE d1_database_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE d1_database_alerts SET current_status = (
-  SELECT d.new_status FROM d1_database_alerts d
-  WHERE d.database_uuid = d1_database_alerts.database_uuid AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved_at IS NULL;
+UPDATE d1_database_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM d1_database_alerts d
+    WHERE d.database_uuid = d1_database_alerts.database_uuid AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM d1_database_alerts d
+    WHERE d.database_uuid = d1_database_alerts.database_uuid AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM d1_database_alerts d
+    WHERE d.database_uuid = d1_database_alerts.database_uuid AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM d1_database_alerts o WHERE o.database_uuid = d1_database_alerts.database_uuid AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> d1_database_alerts.id
+);
 UPDATE d1_database_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM d1_database_alerts o
@@ -256,12 +341,19 @@ WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved
 );
 
 UPDATE ssl_tls_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE ssl_tls_alerts SET current_status = (
-  SELECT d.new_status FROM ssl_tls_alerts d
-  WHERE d.zone_id = ssl_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS NULL;
+UPDATE ssl_tls_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM ssl_tls_alerts d
+    WHERE d.zone_id = ssl_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM ssl_tls_alerts d
+    WHERE d.zone_id = ssl_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM ssl_tls_alerts d
+    WHERE d.zone_id = ssl_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ssl_tls_alerts o WHERE o.zone_id = ssl_tls_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> ssl_tls_alerts.id
+);
 UPDATE ssl_tls_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM ssl_tls_alerts o
@@ -270,12 +362,19 @@ WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS N
 );
 
 UPDATE dnssec_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE dnssec_alerts SET current_status = (
-  SELECT d.new_status FROM dnssec_alerts d
-  WHERE d.zone_id = dnssec_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NULL;
+UPDATE dnssec_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM dnssec_alerts d
+    WHERE d.zone_id = dnssec_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM dnssec_alerts d
+    WHERE d.zone_id = dnssec_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM dnssec_alerts d
+    WHERE d.zone_id = dnssec_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM dnssec_alerts o WHERE o.zone_id = dnssec_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> dnssec_alerts.id
+);
 UPDATE dnssec_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM dnssec_alerts o
@@ -284,12 +383,19 @@ WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NUL
 );
 
 UPDATE waf_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE waf_alerts SET current_status = (
-  SELECT d.new_status FROM waf_alerts d
-  WHERE d.zone_id = waf_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL;
+UPDATE waf_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM waf_alerts d
+    WHERE d.zone_id = waf_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM waf_alerts d
+    WHERE d.zone_id = waf_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM waf_alerts d
+    WHERE d.zone_id = waf_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM waf_alerts o WHERE o.zone_id = waf_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> waf_alerts.id
+);
 UPDATE waf_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM waf_alerts o
@@ -298,12 +404,19 @@ WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL AND 
 );
 
 UPDATE rate_limiting_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE rate_limiting_alerts SET current_status = (
-  SELECT d.new_status FROM rate_limiting_alerts d
-  WHERE d.zone_id = rate_limiting_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.resolved_at IS NULL;
+UPDATE rate_limiting_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM rate_limiting_alerts d
+    WHERE d.zone_id = rate_limiting_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM rate_limiting_alerts d
+    WHERE d.zone_id = rate_limiting_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM rate_limiting_alerts d
+    WHERE d.zone_id = rate_limiting_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM rate_limiting_alerts o WHERE o.zone_id = rate_limiting_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> rate_limiting_alerts.id
+);
 UPDATE rate_limiting_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM rate_limiting_alerts o
@@ -312,12 +425,19 @@ WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.reso
 );
 
 UPDATE bot_fight_mode_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE bot_fight_mode_alerts SET current_status = (
-  SELECT d.new_status FROM bot_fight_mode_alerts d
-  WHERE d.zone_id = bot_fight_mode_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.resolved_at IS NULL;
+UPDATE bot_fight_mode_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM bot_fight_mode_alerts d
+    WHERE d.zone_id = bot_fight_mode_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM bot_fight_mode_alerts d
+    WHERE d.zone_id = bot_fight_mode_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM bot_fight_mode_alerts d
+    WHERE d.zone_id = bot_fight_mode_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM bot_fight_mode_alerts o WHERE o.zone_id = bot_fight_mode_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> bot_fight_mode_alerts.id
+);
 UPDATE bot_fight_mode_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM bot_fight_mode_alerts o
@@ -326,12 +446,19 @@ WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.re
 );
 
 UPDATE always_https_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE always_https_alerts SET current_status = (
-  SELECT d.new_status FROM always_https_alerts d
-  WHERE d.zone_id = always_https_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolved_at IS NULL;
+UPDATE always_https_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM always_https_alerts d
+    WHERE d.zone_id = always_https_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM always_https_alerts d
+    WHERE d.zone_id = always_https_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM always_https_alerts d
+    WHERE d.zone_id = always_https_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM always_https_alerts o WHERE o.zone_id = always_https_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> always_https_alerts.id
+);
 UPDATE always_https_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM always_https_alerts o
@@ -340,12 +467,19 @@ WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolv
 );
 
 UPDATE min_tls_alerts SET current_status = new_status WHERE current_status IS NULL;
-UPDATE min_tls_alerts SET current_status = (
-  SELECT d.new_status FROM min_tls_alerts d
-  WHERE d.zone_id = min_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
-  ORDER BY d.detected_at DESC, d.id DESC LIMIT 1
-)
-WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS NULL;
+UPDATE min_tls_alerts SET
+  status_changed_at = CASE WHEN (SELECT d.new_status FROM min_tls_alerts d
+    WHERE d.zone_id = min_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1) IS NOT current_status THEN (SELECT d.detected_at FROM min_tls_alerts d
+    WHERE d.zone_id = min_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+                           ELSE status_changed_at END,
+  current_status = (SELECT d.new_status FROM min_tls_alerts d
+    WHERE d.zone_id = min_tls_alerts.zone_id AND d.acknowledged_at IS NULL AND d.resolved_at IS NULL
+    ORDER BY d.detected_at DESC, d.id DESC LIMIT 1)
+WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM min_tls_alerts o WHERE o.zone_id = min_tls_alerts.zone_id AND o.acknowledged_at IS NULL AND o.resolved_at IS NULL AND o.id <> min_tls_alerts.id
+);
 UPDATE min_tls_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'duplicate'
 WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS NULL AND EXISTS (
   SELECT 1 FROM min_tls_alerts o
@@ -399,7 +533,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM exposure_findings
-  WHERE hostname NOT LIKE '(%)'
+  WHERE hostname NOT LIKE '(%)' AND hostname NOT LIKE '%<unknown>%'
   GROUP BY hostname
 )
 INSERT INTO entity_state
@@ -424,7 +558,7 @@ FROM (
   SELECT json_array(hostname) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY hostname ORDER BY evaluated_at) AS prev
   FROM exposure_findings
-  WHERE status <> 'not_evaluated' AND hostname NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND hostname NOT LIKE '(%)' AND hostname NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -438,7 +572,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM dns_findings
-  WHERE zone_name NOT LIKE '(%)' AND record_name NOT LIKE '(%)' AND record_type NOT LIKE '(%)'
+  WHERE zone_name NOT LIKE '(%)' AND zone_name NOT LIKE '%<unknown>%' AND record_name NOT LIKE '(%)' AND record_name NOT LIKE '%<unknown>%' AND record_type NOT LIKE '(%)' AND record_type NOT LIKE '%<unknown>%'
   GROUP BY zone_name, record_name, record_type, content
 )
 INSERT INTO entity_state
@@ -463,7 +597,7 @@ FROM (
   SELECT json_array(zone_name, record_name, record_type, content) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_name, record_name, record_type, content ORDER BY evaluated_at) AS prev
   FROM dns_findings
-  WHERE status <> 'not_evaluated' AND zone_name NOT LIKE '(%)' AND record_name NOT LIKE '(%)' AND record_type NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_name NOT LIKE '(%)' AND zone_name NOT LIKE '%<unknown>%' AND record_name NOT LIKE '(%)' AND record_name NOT LIKE '%<unknown>%' AND record_type NOT LIKE '(%)' AND record_type NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -477,7 +611,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM zt_app_findings
-  WHERE app_id NOT LIKE '(%)'
+  WHERE app_id NOT LIKE '(%)' AND app_id NOT LIKE '%<unknown>%'
   GROUP BY app_id
 )
 INSERT INTO entity_state
@@ -502,7 +636,7 @@ FROM (
   SELECT json_array(app_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY app_id ORDER BY evaluated_at) AS prev
   FROM zt_app_findings
-  WHERE status <> 'not_evaluated' AND app_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND app_id NOT LIKE '(%)' AND app_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -516,7 +650,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM zt_token_findings
-  WHERE token_id NOT LIKE '(%)'
+  WHERE token_id NOT LIKE '(%)' AND token_id NOT LIKE '%<unknown>%'
   GROUP BY token_id
 )
 INSERT INTO entity_state
@@ -541,7 +675,7 @@ FROM (
   SELECT json_array(token_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY token_id ORDER BY evaluated_at) AS prev
   FROM zt_token_findings
-  WHERE status <> 'not_evaluated' AND token_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND token_id NOT LIKE '(%)' AND token_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -555,7 +689,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM pages_domain_findings
-  WHERE project_name NOT LIKE '(%)' AND domain_name NOT LIKE '(%)'
+  WHERE project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%' AND domain_name NOT LIKE '(%)' AND domain_name NOT LIKE '%<unknown>%'
   GROUP BY project_name, domain_name
 )
 INSERT INTO entity_state
@@ -580,7 +714,7 @@ FROM (
   SELECT json_array(project_name, domain_name) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY project_name, domain_name ORDER BY evaluated_at) AS prev
   FROM pages_domain_findings
-  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)' AND domain_name NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%' AND domain_name NOT LIKE '(%)' AND domain_name NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -594,7 +728,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM pages_subdomain_findings
-  WHERE project_name NOT LIKE '(%)'
+  WHERE project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%'
   GROUP BY project_name
 )
 INSERT INTO entity_state
@@ -619,7 +753,7 @@ FROM (
   SELECT json_array(project_name) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY project_name ORDER BY evaluated_at) AS prev
   FROM pages_subdomain_findings
-  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -633,7 +767,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM pages_deployment_findings
-  WHERE project_name NOT LIKE '(%)'
+  WHERE project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%'
   GROUP BY project_name
 )
 INSERT INTO entity_state
@@ -658,7 +792,7 @@ FROM (
   SELECT json_array(project_name) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY project_name ORDER BY evaluated_at) AS prev
   FROM pages_deployment_findings
-  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND project_name NOT LIKE '(%)' AND project_name NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -672,7 +806,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM r2_bucket_findings
-  WHERE bucket_name NOT LIKE '(%)'
+  WHERE bucket_name NOT LIKE '(%)' AND bucket_name NOT LIKE '%<unknown>%'
   GROUP BY bucket_name
 )
 INSERT INTO entity_state
@@ -697,7 +831,7 @@ FROM (
   SELECT json_array(bucket_name) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY bucket_name ORDER BY evaluated_at) AS prev
   FROM r2_bucket_findings
-  WHERE status <> 'not_evaluated' AND bucket_name NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND bucket_name NOT LIKE '(%)' AND bucket_name NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -711,7 +845,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM kv_namespace_findings
-  WHERE namespace_id NOT LIKE '(%)'
+  WHERE namespace_id NOT LIKE '(%)' AND namespace_id NOT LIKE '%<unknown>%'
   GROUP BY namespace_id
 )
 INSERT INTO entity_state
@@ -736,7 +870,7 @@ FROM (
   SELECT json_array(namespace_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY namespace_id ORDER BY evaluated_at) AS prev
   FROM kv_namespace_findings
-  WHERE status <> 'not_evaluated' AND namespace_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND namespace_id NOT LIKE '(%)' AND namespace_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -750,7 +884,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM d1_database_findings
-  WHERE database_uuid NOT LIKE '(%)'
+  WHERE database_uuid NOT LIKE '(%)' AND database_uuid NOT LIKE '%<unknown>%'
   GROUP BY database_uuid
 )
 INSERT INTO entity_state
@@ -775,7 +909,7 @@ FROM (
   SELECT json_array(database_uuid) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY database_uuid ORDER BY evaluated_at) AS prev
   FROM d1_database_findings
-  WHERE status <> 'not_evaluated' AND database_uuid NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND database_uuid NOT LIKE '(%)' AND database_uuid NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -789,7 +923,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM ssl_tls_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -814,7 +948,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM ssl_tls_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -828,7 +962,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM dnssec_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -853,7 +987,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM dnssec_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -867,7 +1001,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM waf_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -892,7 +1026,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM waf_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -906,7 +1040,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM rate_limiting_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -931,7 +1065,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM rate_limiting_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -945,7 +1079,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM bot_fight_mode_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -970,7 +1104,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM bot_fight_mode_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -984,7 +1118,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM always_https_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -1009,7 +1143,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM always_https_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -1023,7 +1157,7 @@ WITH g AS (
     MAX(evaluated_at) AS seen,
     MAX(CASE WHEN status <> 'not_evaluated' THEN evaluated_at END) AS evald
   FROM min_tls_findings
-  WHERE zone_id NOT LIKE '(%)'
+  WHERE zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
   GROUP BY zone_id
 )
 INSERT INTO entity_state
@@ -1048,7 +1182,7 @@ FROM (
   SELECT json_array(zone_id) AS entity_key, status, evaluated_at, run_id,
     LAG(status) OVER (PARTITION BY zone_id ORDER BY evaluated_at) AS prev
   FROM min_tls_findings
-  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)'
+  WHERE status <> 'not_evaluated' AND zone_id NOT LIKE '(%)' AND zone_id NOT LIKE '%<unknown>%'
 ) c
 WHERE (c.prev IS NULL OR c.prev <> c.status)
   AND c.evaluated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
@@ -1058,295 +1192,726 @@ WHERE (c.prev IS NULL OR c.prev <> c.status)
   );
 
 -- Step 6: resolve open alerts whose entity is now known safe (data) --------------------------------
--- An alert key's status is the worst known status of its entities in the latest run that listed
--- it (worker/state/transitions.ts); only 'safe' resolves, as a run would (FR-008).
+-- As a run would (worker/state/transitions.ts, FR-008): every entity of the alert key seen by the
+-- latest run that listed it is known safe and fresh (not stale, not unknown).
 
 UPDATE exposure_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'exposure/hostname' AND e.alert_key = json_array(exposure_alerts.hostname)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'exposure/hostname' AND e.alert_key = json_array(exposure_alerts.hostname)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'exposure/hostname' AND e.alert_key = json_array(exposure_alerts.hostname)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE dns_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'dns/record' AND e.alert_key = json_array(dns_alerts.zone_name, dns_alerts.record_name, dns_alerts.record_type)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'dns/record' AND e.alert_key = json_array(dns_alerts.zone_name, dns_alerts.record_name, dns_alerts.record_type)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'dns/record' AND e.alert_key = json_array(dns_alerts.zone_name, dns_alerts.record_name, dns_alerts.record_type)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE zt_app_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/application' AND e.alert_key = json_array(zt_app_alerts.app_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/application' AND e.alert_key = json_array(zt_app_alerts.app_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/application' AND e.alert_key = json_array(zt_app_alerts.app_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE zt_token_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/service_token' AND e.alert_key = json_array(zt_token_alerts.token_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/service_token' AND e.alert_key = json_array(zt_token_alerts.token_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'zero-trust/service_token' AND e.alert_key = json_array(zt_token_alerts.token_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE pages_domain_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'pages/domain' AND e.alert_key = json_array(pages_domain_alerts.project_name, pages_domain_alerts.domain_name)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'pages/domain' AND e.alert_key = json_array(pages_domain_alerts.project_name, pages_domain_alerts.domain_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'pages/domain' AND e.alert_key = json_array(pages_domain_alerts.project_name, pages_domain_alerts.domain_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE pages_subdomain_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'pages/subdomain' AND e.alert_key = json_array(pages_subdomain_alerts.project_name)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'pages/subdomain' AND e.alert_key = json_array(pages_subdomain_alerts.project_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'pages/subdomain' AND e.alert_key = json_array(pages_subdomain_alerts.project_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE pages_deployment_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'pages/deployment' AND e.alert_key = json_array(pages_deployment_alerts.project_name)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'pages/deployment' AND e.alert_key = json_array(pages_deployment_alerts.project_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'pages/deployment' AND e.alert_key = json_array(pages_deployment_alerts.project_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE r2_bucket_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'storage/r2_bucket' AND e.alert_key = json_array(r2_bucket_alerts.bucket_name)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'storage/r2_bucket' AND e.alert_key = json_array(r2_bucket_alerts.bucket_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'storage/r2_bucket' AND e.alert_key = json_array(r2_bucket_alerts.bucket_name)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE kv_namespace_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'storage/kv_namespace' AND e.alert_key = json_array(kv_namespace_alerts.namespace_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'storage/kv_namespace' AND e.alert_key = json_array(kv_namespace_alerts.namespace_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'storage/kv_namespace' AND e.alert_key = json_array(kv_namespace_alerts.namespace_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE d1_database_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'storage/d1_database' AND e.alert_key = json_array(d1_database_alerts.database_uuid)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'storage/d1_database' AND e.alert_key = json_array(d1_database_alerts.database_uuid)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'storage/d1_database' AND e.alert_key = json_array(d1_database_alerts.database_uuid)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE ssl_tls_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/ssl_tls' AND e.alert_key = json_array(ssl_tls_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/ssl_tls' AND e.alert_key = json_array(ssl_tls_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/ssl_tls' AND e.alert_key = json_array(ssl_tls_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE dnssec_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/dnssec' AND e.alert_key = json_array(dnssec_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/dnssec' AND e.alert_key = json_array(dnssec_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/dnssec' AND e.alert_key = json_array(dnssec_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE waf_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/waf' AND e.alert_key = json_array(waf_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/waf' AND e.alert_key = json_array(waf_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/waf' AND e.alert_key = json_array(waf_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE rate_limiting_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/rate_limiting' AND e.alert_key = json_array(rate_limiting_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/rate_limiting' AND e.alert_key = json_array(rate_limiting_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/rate_limiting' AND e.alert_key = json_array(rate_limiting_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE bot_fight_mode_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/bot_fight_mode' AND e.alert_key = json_array(bot_fight_mode_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/bot_fight_mode' AND e.alert_key = json_array(bot_fight_mode_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/bot_fight_mode' AND e.alert_key = json_array(bot_fight_mode_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE always_https_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/always_https' AND e.alert_key = json_array(always_https_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/always_https' AND e.alert_key = json_array(always_https_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/always_https' AND e.alert_key = json_array(always_https_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
 UPDATE min_tls_alerts SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_reason = 'resolved'
 WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS NULL
-  AND EXISTS (
-    SELECT 1 FROM entity_state e WHERE e.source = 'security/min_tls' AND e.alert_key = json_array(min_tls_alerts.zone_id)
+  AND EXISTS (SELECT 1 FROM entity_state e WHERE e.source = 'security/min_tls' AND e.alert_key = json_array(min_tls_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status = 'safe'
-  )
+      ))
   AND NOT EXISTS (
     SELECT 1 FROM entity_state e WHERE e.source = 'security/min_tls' AND e.alert_key = json_array(min_tls_alerts.zone_id)
       AND e.gone_at IS NULL AND e.last_seen_at = (
         SELECT MAX(e2.last_seen_at) FROM entity_state e2
         WHERE e2.source = e.source AND e2.alert_key = e.alert_key AND e2.gone_at IS NULL
-      ) AND e.last_status IN ('warning', 'critical')
+      )
+      AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
+
+-- Step 7: open the alert a problem should have (data) --------------------------------------------
+-- The Worker can be deployed minutes before this migration; its runs then record findings but skip
+-- alerts (worker/state/record-run.ts). An alert key whose known status is warning or critical gets
+-- an alert unless it has an open one, or its newest alert was acknowledged (FR-009). Idempotent:
+-- once opened, the open alert stops a second one.
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'exposure/hostname' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO exposure_alerts
+  (id, hostname, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.hostname'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM exposure_alerts a WHERE a.hostname = json_extract(r.identity_json, '$.hostname') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM exposure_alerts a
+    WHERE a.hostname = json_extract(r.identity_json, '$.hostname') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'dns/record' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO dns_alerts
+  (id, zone_name, record_name, record_type, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_name'), json_extract(r.identity_json, '$.record_name'), json_extract(r.identity_json, '$.record_type'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM dns_alerts a WHERE a.zone_name = json_extract(r.identity_json, '$.zone_name') AND a.record_name = json_extract(r.identity_json, '$.record_name') AND a.record_type = json_extract(r.identity_json, '$.record_type') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM dns_alerts a
+    WHERE a.zone_name = json_extract(r.identity_json, '$.zone_name') AND a.record_name = json_extract(r.identity_json, '$.record_name') AND a.record_type = json_extract(r.identity_json, '$.record_type') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'zero-trust/application' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO zt_app_alerts
+  (id, app_id, app_domain, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.app_id'), json_extract(r.identity_json, '$.app_domain'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM zt_app_alerts a WHERE a.app_id = json_extract(r.identity_json, '$.app_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM zt_app_alerts a
+    WHERE a.app_id = json_extract(r.identity_json, '$.app_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'zero-trust/service_token' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO zt_token_alerts
+  (id, token_id, token_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.token_id'), json_extract(r.identity_json, '$.token_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM zt_token_alerts a WHERE a.token_id = json_extract(r.identity_json, '$.token_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM zt_token_alerts a
+    WHERE a.token_id = json_extract(r.identity_json, '$.token_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'pages/domain' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO pages_domain_alerts
+  (id, project_name, domain_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.domain_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM pages_domain_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.domain_name = json_extract(r.identity_json, '$.domain_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM pages_domain_alerts a
+    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.domain_name = json_extract(r.identity_json, '$.domain_name') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'pages/subdomain' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO pages_subdomain_alerts
+  (id, project_name, subdomain, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.subdomain'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM pages_subdomain_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM pages_subdomain_alerts a
+    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'pages/deployment' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO pages_deployment_alerts
+  (id, project_name, deployment_id, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.deployment_id'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM pages_deployment_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM pages_deployment_alerts a
+    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'storage/r2_bucket' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO r2_bucket_alerts
+  (id, bucket_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.bucket_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM r2_bucket_alerts a WHERE a.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM r2_bucket_alerts a
+    WHERE a.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'storage/kv_namespace' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO kv_namespace_alerts
+  (id, namespace_id, title, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.namespace_id'), json_extract(r.identity_json, '$.title'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM kv_namespace_alerts a WHERE a.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM kv_namespace_alerts a
+    WHERE a.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'storage/d1_database' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO d1_database_alerts
+  (id, database_uuid, name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.database_uuid'), json_extract(r.identity_json, '$.name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM d1_database_alerts a WHERE a.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM d1_database_alerts a
+    WHERE a.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/ssl_tls' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO ssl_tls_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM ssl_tls_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM ssl_tls_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/dnssec' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO dnssec_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM dnssec_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM dnssec_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/waf' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO waf_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM waf_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM waf_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/rate_limiting' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO rate_limiting_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM rate_limiting_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM rate_limiting_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/bot_fight_mode' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO bot_fight_mode_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM bot_fight_mode_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM bot_fight_mode_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/always_https' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO always_https_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM always_https_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM always_https_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
+
+WITH evaluated AS (
+  SELECT alert_key, identity_json, last_status, last_seen_at,
+    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  FROM entity_state
+  WHERE source = 'security/min_tls' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT identity_json, last_status,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_seen_at = key_seen
+)
+INSERT INTO min_tls_alerts
+  (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
+SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
+  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM ranked r
+WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
+  AND NOT EXISTS (SELECT 1 FROM min_tls_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
+  AND (
+    SELECT a.acknowledged_at FROM min_tls_alerts a
+    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
+    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
+  ) IS NULL;
 

@@ -252,7 +252,7 @@ export function labelSqlExpr(columns: string[], tablePrefix?: string): string {
 
 // specs/027-overview-dashboard-redesign — a correlated subquery (not a
 // JOIN) linking an alert row to its originating finding row's `reason`:
-// same run_id, plus equality on every one of the source's
+// same run (see below), plus equality on every one of the source's
 // alertLabelColumns (guaranteed present on both tables, unlike
 // findingIdentityColumns — e.g. DNS's `content` column exists only on
 // dns_findings, not dns_alerts). A subquery + LIMIT 1, rather than a
@@ -265,6 +265,10 @@ export function reasonSubquery(source: AuditSource, alertAlias: string): string 
   const equalities = source.alertLabelColumns
     .map((c) => `f.${c} = ${alertAlias}.${c}`)
     .join(" AND ");
+  // specs/029: an alert escalates in place, so the reason comes from the run that set its current
+  // severity (status_changed_at), or the one that opened it. Both times are a run's evaluated_at
+  // (indexed, migration 0018).
   return `(SELECT f.reason FROM ${source.findingsTable} f
-            WHERE f.run_id = ${alertAlias}.run_id AND ${equalities} LIMIT 1)`;
+            WHERE f.evaluated_at = COALESCE(${alertAlias}.status_changed_at, ${alertAlias}.detected_at)
+              AND ${equalities} LIMIT 1)`;
 }

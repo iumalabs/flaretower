@@ -6,7 +6,7 @@ import {
   alertKey,
   entityKey,
   identityJson,
-  isListingFailureRow,
+  isFailureMarkerRow,
   isPlaceholderRow,
   type Row,
 } from "./keys.ts";
@@ -44,6 +44,7 @@ export type AlertOp =
   | { kind: "resolve"; alertKey: string; columns: Row };
 
 export interface SourceTransition {
+  /** The source's whole listing failed: it wrote only failure markers. */
   listingFailed: boolean;
   entityCount: number;
   notEvaluatedCount: number;
@@ -71,14 +72,31 @@ function worst(statuses: (KnownStatus | null)[]): KnownStatus | null {
   return result;
 }
 
-// The status of an alert key before this run: the worst known status of its entities that the
-// latest run listing the key saw (all share that run's last_seen_at). Entities absent since then —
-// e.g. a DNS record whose content changed — no longer count.
+// The status of an alert key before this run: the worst known status of its entities in the latest
+// run that evaluated any of them (they share that run's last_seen_at). Entities absent since then —
+// e.g. a DNS record whose content changed — no longer count, and a later run that evaluated nothing
+// (only unknown entities) does not erase the key's last evaluated status.
 function statusBefore(known: readonly EntityState[]): KnownStatus | null {
-  const live = known.filter((e) => e.gone_at === null);
-  if (live.length === 0) return null;
-  const latest = live.reduce((m, e) => (e.last_seen_at > m ? e.last_seen_at : m), "");
-  return worst(live.filter((e) => e.last_seen_at === latest).map((e) => e.last_status));
+  const evaluated = known.filter((e) => e.gone_at === null && e.last_status !== null);
+  if (evaluated.length === 0) return null;
+  const latest = evaluated.reduce((m, e) => (e.last_seen_at > m ? e.last_seen_at : m), "");
+  return worst(evaluated.filter((e) => e.last_seen_at === latest).map((e) => e.last_status));
+}
+
+// The status of an alert key after this run, from what this run evaluated (FR-008): safe only when
+// every entity of the key in this run was evaluated safe; a problem when any was evaluated as one
+// (at the worst severity known for the key's present entities); otherwise unknown — a data gap,
+// which neither opens nor resolves anything.
+function statusAfter(
+  present: readonly { status: FindingStatus; state: EntityState }[],
+): KnownStatus | null {
+  const evaluatedNow = present.filter((e) => e.status !== "not_evaluated");
+  if (evaluatedNow.length === 0) return null;
+  if (evaluatedNow.length === present.length && evaluatedNow.every((e) => e.status === "safe")) {
+    return "safe";
+  }
+  if (!evaluatedNow.some((e) => isProblem(e.status as KnownStatus))) return null;
+  return worst(present.map((e) => e.state.last_status).filter(isProblem));
 }
 
 function alertColumns(source: AuditSource, row: Row): Row {
@@ -87,15 +105,21 @@ function alertColumns(source: AuditSource, row: Row): Row {
   return cols;
 }
 
+/**
+ * `openAlerts` maps the alert key of each open alert of the source to its current severity. Whether
+ * an alert is open decides resolving and escalating; the key's status before the run decides only
+ * whether a new one opens (so an acknowledged problem stays quiet until it was safe, FR-009).
+ */
 export function computeTransitions(
   source: AuditSource,
   known: readonly EntityState[],
   rows: readonly Row[],
   run: RunInfo,
+  openAlerts: ReadonlyMap<string, KnownStatus> = new Map(),
 ): SourceTransition {
   const real = rows.filter((r) => !isPlaceholderRow(source, r));
-  const listingFailed = rows.length > 0 && real.length === 0 &&
-    rows.some((r) => isListingFailureRow(source, r));
+  const failureMarkers = rows.filter((r) => isFailureMarkerRow(source, r)).length;
+  const listingFailed = real.length === 0 && failureMarkers > 0;
   const empty: SourceTransition = {
     listingFailed,
     entityCount: 0,
@@ -131,8 +155,10 @@ export function computeTransitions(
 
   const states: EntityState[] = [];
   const changes: StatusChange[] = [];
-  const present = new Map<string, { state: EntityState; row: Row }[]>();
-  let notEvaluatedCount = 0;
+  const present = new Map<string, { status: FindingStatus; state: EntityState; row: Row }[]>();
+  // A failure scoped to part of the listing (e.g. one DNS zone's records) leaves those entities
+  // unevaluated too: it counts toward a partial run.
+  let notEvaluatedCount = failureMarkers;
 
   for (const [key, row] of byEntity) {
     const status = row.status as FindingStatus;
@@ -170,30 +196,39 @@ export function computeTransitions(
     }
     states.push(state);
     const list = present.get(state.alert_key) ?? [];
-    list.push({ state, row });
+    list.push({ status, state, row });
     present.set(state.alert_key, list);
   }
 
   const alertOps: AlertOp[] = [];
   for (const [key, entities] of present) {
-    const after = worst(entities.map((e) => e.state.last_status));
-    if (after === null) continue; // nothing known yet: a data gap opens and resolves nothing
-    const before = statusBefore(knownByAlertKey.get(key) ?? []);
-    const worstEntity = entities.find((e) => e.state.last_status === after)!;
+    const knownOfKey = (knownByAlertKey.get(key) ?? []).filter((e) => e.gone_at === null);
+    // Out-of-order completion at the alert key level: a DNS key's newest observation may be of
+    // another record content than this run saw, so the entity-level guard above is not enough.
+    if (knownOfKey.some((e) => e.last_seen_at > run.evaluatedAt)) continue;
+    const after = statusAfter(entities);
+    if (after === null) continue;
+    const worstEntity = entities.find((e) => e.state.last_status === after) ?? entities[0];
     const columns = alertColumns(source, worstEntity.row);
+    const openStatus = openAlerts.get(key);
     if (isProblem(after)) {
-      if (!isProblem(before)) {
-        alertOps.push({
-          kind: "open",
-          alertKey: key,
-          columns,
-          previousStatus: before,
-          status: after,
-        });
-      } else if (after !== before) {
-        alertOps.push({ kind: "update_severity", alertKey: key, columns, status: after });
+      if (openStatus !== undefined) {
+        if (openStatus !== after) {
+          alertOps.push({ kind: "update_severity", alertKey: key, columns, status: after });
+        }
+      } else {
+        const before = statusBefore(knownOfKey);
+        if (!isProblem(before)) {
+          alertOps.push({
+            kind: "open",
+            alertKey: key,
+            columns,
+            previousStatus: before,
+            status: after,
+          });
+        }
       }
-    } else if (isProblem(before)) {
+    } else if (openStatus !== undefined) {
       alertOps.push({ kind: "resolve", alertKey: key, columns });
     }
   }

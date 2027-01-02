@@ -195,3 +195,52 @@ Deno.test("0019: the state it derives equals replaying the same history through 
     snapshot(db).changes.filter((c) => (c.changed_at as string) >= at(90));
   assertEquals(recent(replayed), recent(fromMigration));
 });
+
+Deno.test("0019: a critical duplicate's severity survives a second run of the data steps", () => {
+  const db = createTestDb({ until: "0019" });
+  const insert = (id: string, status: string, detected: string) =>
+    db.sqlite.prepare(
+      `INSERT INTO exposure_alerts (id, hostname, new_status, run_id, detected_at)
+       VALUES (?, 'x.example.com', ?, 'seed', ?)`,
+    ).run(id, status, detected);
+  insert("old", "warning", at(3));
+  insert("new", "critical", at(1));
+  applyMigration(db, MIGRATION);
+  const keeper = () =>
+    db.rows<{ id: string; current_status: string; status_changed_at: string | null }>(
+      `SELECT id, current_status, status_changed_at FROM exposure_alerts
+       WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
+    );
+  assertEquals(keeper(), [{ id: "old", current_status: "critical", status_changed_at: at(1) }]);
+  const sql = Deno.readTextFileSync(
+    new URL(`../../worker/db/migrations/${MIGRATION}`, import.meta.url),
+  );
+  db.sqlite.exec(sql.slice(sql.indexOf("-- Step 3:"), sql.indexOf("-- Step 4:")));
+  assertEquals(keeper(), [{ id: "old", current_status: "critical", status_changed_at: at(1) }]);
+});
+
+// research.md §6: if the Worker is deployed before the migration, its runs record findings but skip
+// alerts; the migration opens the alert a problem should have, unless it was acknowledged.
+Deno.test("0019: opens the alert a run skipped while the migration was pending", async () => {
+  const db = createTestDb({ until: "0019" });
+  const r = { runId: "early", evaluatedAt: at(1) };
+  insertFindings(db, "exposure", "hostname", r, [
+    host("critical"),
+    host("warning", "acked.example.com"),
+  ]);
+  db.sqlite.prepare(
+    `INSERT INTO exposure_alerts (id, hostname, new_status, run_id, detected_at, acknowledged_at)
+     VALUES ('ack', 'acked.example.com', 'warning', 'seed', ?, ?)`,
+  ).run(at(5), at(4));
+  const skipped = await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...r });
+  assertEquals(skipped.outcome, null);
+  applyMigration(db, MIGRATION);
+  const open = openAlerts(db, "exposure_alerts");
+  assertEquals(open.map((a) => [a.hostname, a.current_status]), [["app.example.com", "critical"]]);
+  // The next run sees the open alert and opens nothing more.
+  const next = { runId: "next", evaluatedAt: at(0) };
+  insertFindings(db, "exposure", "hostname", next, [host("critical")]);
+  const result = await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...next });
+  assertEquals(result.openedAlertCount, 0);
+  assertEquals(openAlerts(db, "exposure_alerts").length, 1);
+});

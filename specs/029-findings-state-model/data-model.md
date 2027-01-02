@@ -72,6 +72,20 @@ Index `(module, evaluated_at)`. A module run spanning several sources (security 
 a source whose own listing failed inside an otherwise successful run counts as failed for that
 source only (its entities are absent, not `not_evaluated`, so nothing changes for them).
 
+## state_versions (new)
+
+One row per module (`exposure`, `dns`, `zero-trust`, `pages`, `storage`, `security`): an optimistic
+lock. Each `recordRun()` batch first runs `UPDATE state_versions SET version = version + 1,
+writer = <run_id> WHERE module = ? AND version = <read version>`, and every other statement of the
+batch only takes effect while that claim holds. A run that lost the race to an overlapping run reads
+the state again and recomputes (up to 5 attempts).
+
+| column | type | notes |
+| --- | --- | --- |
+| `module` | TEXT PK | |
+| `version` | INTEGER NOT NULL | incremented by every state write of the module |
+| `writer` | TEXT NOT NULL | run id of the last writer |
+
 ## Alert tables (17, changed)
 
 New columns on every `*_alerts` table:
