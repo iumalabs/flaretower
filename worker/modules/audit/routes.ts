@@ -4,6 +4,7 @@ import { acknowledgeAlert, queryUnifiedAlerts, type UnifiedAlert } from "./inbox
 import { type ChangeEntry, computeChanges } from "./changes.ts";
 import { computePostureSummary } from "./summary.ts";
 import { computeTrend } from "./trend.ts";
+import { effectiveSince } from "../../state/reads.ts";
 import type { UnavailableSource } from "./sources.ts";
 import { fetchAccountAuditLog } from "../workers-dashboard/audit-log.ts";
 import {
@@ -144,8 +145,10 @@ auditRoutes.get("/changes", async (c) => {
     return c.json({ error: `invalid since: must be an ISO8601 date, got "${sinceParam}"` }, 400);
   }
   const since = sinceParam ?? new Date(now.getTime() - TWENTY_FOUR_HOURS_MS).toISOString();
+  // specs/029 FR-013: status changes are kept for 90 days; an older cutoff is clamped and said so.
+  const effective = effectiveSince(since, now);
 
-  const { changes, unavailableSources } = await computeChanges(c.env.DB, since);
+  const { changes, unavailableSources } = await computeChanges(c.env.DB, effective);
 
   let paged: { items: ChangeEntry[]; pagination: PaginationEnvelope };
   try {
@@ -163,6 +166,7 @@ auditRoutes.get("/changes", async (c) => {
 
   return c.json({
     since,
+    effective_since: effective,
     until: now.toISOString(),
     changes: paged.items.map((ch) => ({
       module: ch.module,
@@ -254,6 +258,8 @@ export async function runAuditDigest(
   _trigger: "interactive" | "scheduled",
 ): Promise<{ changeCount: number }> {
   const since = new Date(Date.now() - TWENTY_FOUR_HOURS_MS).toISOString();
-  const { changes } = await computeChanges(env.DB, since);
+  const { changes, unavailableSources } = await computeChanges(env.DB, since);
+  // A failed read is not "nothing changed": throw, so scheduled() reports it (reportJobFailure).
+  if (unavailableSources.length > 0) throw new Error(unavailableSources[0].error);
   return { changeCount: changes.length };
 }

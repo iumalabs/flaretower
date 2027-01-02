@@ -52,6 +52,12 @@ export interface SourceTransition {
   notEvaluatedCount: number;
   states: EntityState[];
   changes: StatusChange[];
+  /**
+   * Entities this run evaluated behind a newer evaluation: their status changes from this run's time
+   * on are rebuilt from the findings (record-run.ts), so the history the digest and the trend read
+   * has this evaluation in its place.
+   */
+  lateEvaluations: { entity_key: string; row: Row; until: string }[];
   alertOps: AlertOp[];
 }
 
@@ -170,6 +176,7 @@ export function computeTransitions(
     notEvaluatedCount: 0,
     states: [],
     changes: [],
+    lateEvaluations: [],
     alertOps: [],
   };
   if (listingFailed) return empty;
@@ -207,6 +214,7 @@ export function computeTransitions(
   // Alert keys this run evaluated only behind a newer evaluation (overlapping runs committed out
   // of order): they change no state, but a late `safe` can end an acknowledged episode.
   const late = new Map<string, { status: FindingStatus; row: Row }[]>();
+  const lateEvaluations: { entity_key: string; row: Row; until: string }[] = [];
 
   for (const [key, row] of byEntity) {
     const status = row.status as FindingStatus;
@@ -223,8 +231,13 @@ export function computeTransitions(
       const list = late.get(alertKeyOfRow) ?? [];
       list.push({ status, row });
       late.set(alertKeyOfRow, list);
-      const patched = lateUpdate(prev!, status, run.evaluatedAt);
-      if (patched) states.push(patched);
+      // Written even when nothing else changes: the upsert keeps the earliest sighting.
+      states.push(lateUpdate(prev!, status, run.evaluatedAt) ?? prev!);
+      // Up to the newest evaluation already recorded: findings of runs still being recorded are
+      // logged by their own recordRun().
+      if (status !== "not_evaluated") {
+        lateEvaluations.push({ entity_key: key, row, until: prev!.last_evaluated_at! });
+      }
       continue;
     }
 
@@ -325,6 +338,7 @@ export function computeTransitions(
     notEvaluatedCount,
     states,
     changes,
+    lateEvaluations,
     alertOps,
   };
 }

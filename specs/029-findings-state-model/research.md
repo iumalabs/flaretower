@@ -115,6 +115,16 @@ separately in #586; this feature makes such failures harmless, #586 makes them r
   never needs history before the cutoff.
 - _Trend_: replay the changes of the 14-day window backwards from the current state; same result as
   today's forward replay, bounded by the number of changes in the window.
+  An entity counts from its `first_seen_at` (migration 0020), so the days before it existed keep
+  their "no data" mark, also for an entity never evaluated successfully.
+- _Late evaluations_: an overlapping run that commits behind a newer one has its changes rebuilt for
+  that entity from the findings between its time and the newest recorded evaluation
+  (`record-run.ts`), so the history the digest and the trend read keeps it in its place.
+  Migration 0020 rebuilds the last 90 days of `status_changes` the same way, for late evaluations
+  the 1.19.0 writer did not log, and adds a trigger that fills `first_seen_at` for rows that writer
+  inserts until this release deploys. The writer also works on schema 0019.
+- _Digest, previous status_: an entity seen by the cutoff but not yet evaluated successfully is
+  reported as `not_evaluated → …`, not as new (`null`).
 - _Posture summary and badge counts_: counts over `entity_state`, so they agree with the inbox (#537
   to be re-checked).
 - A cutoff older than the oldest retained change is clamped to it and returned as `effective_since`

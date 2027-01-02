@@ -168,12 +168,14 @@ async function attemptRecordRun(
   const reader = db.withSession("first-primary");
   let version: number;
   let reads: Awaited<ReturnType<typeof readRun>>[];
+  let hasFirstSeen: boolean;
   try {
     const row = await reader.prepare(`SELECT version FROM state_versions WHERE module = ?`)
       .bind(input.module).first<{ version: number }>();
     if (!row) throw new Error(`no such table: state_versions row for ${input.module}`);
     version = row.version;
     reads = await Promise.all(sources.map((s) => readRun(reader, s, input.runId)));
+    hasFirstSeen = await hasFirstSeenColumn(reader);
   } catch (err) {
     // research.md §6: the code can be deployed minutes before migration 0019 is applied. Skip the
     // state and alert writes of this run and say so; the migration opens any alert this skipped.
@@ -222,8 +224,9 @@ async function attemptRecordRun(
           db.prepare(
             `INSERT INTO entity_state
                (source, entity_key, alert_key, identity_json, last_status, last_evaluated_at,
-                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
+                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id
+                ${hasFirstSeen ? ", first_seen_at" : ""})
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasFirstSeen ? ", ?" : ""} WHERE ${GUARD}
              ON CONFLICT (source, entity_key) DO UPDATE SET
                alert_key = excluded.alert_key,
                identity_json = excluded.identity_json,
@@ -233,7 +236,8 @@ async function attemptRecordRun(
                last_seen_at = excluded.last_seen_at,
                stale_since = excluded.stale_since,
                gone_at = excluded.gone_at,
-               last_run_id = excluded.last_run_id`,
+               last_run_id = excluded.last_run_id
+               ${hasFirstSeen ? FIRST_SEEN_UPDATE : ""}`,
           ).bind(
             src,
             s.entity_key,
@@ -246,6 +250,7 @@ async function attemptRecordRun(
             s.stale_since,
             s.gone_at,
             s.last_run_id,
+            ...(hasFirstSeen ? [input.evaluatedAt] : []),
             ...guard,
           ),
         );
@@ -267,6 +272,9 @@ async function attemptRecordRun(
             ...guard,
           ),
         );
+      }
+      for (const late of t.lateEvaluations) {
+        statements.push(...lateHistoryStatements(db, source, late, input, guard));
       }
       for (const op of t.alertOps) {
         if (op.kind === "resolve") resolveIndexes.push(statements.length);
@@ -300,4 +308,84 @@ async function attemptRecordRun(
       : 0,
     resolvedAlertCount: resolveIndexes.reduce((n, i) => n + changes(i), 0),
   };
+}
+
+// A late evaluation (an overlapping run that committed behind a newer one) belongs before changes
+// already logged. Its entity's changes from this run's time on are rebuilt from the findings, as
+// migration 0019 derived them: one row per run (the worse status if listed twice), not_evaluated
+// skipped, a change wherever the status differs from the evaluation before (runs with the same time
+// in run_id order). Only this entity's
+// history after its last evaluation before the late run is read.
+// The earliest sighting, also when a late run saw the entity before the known one.
+const FIRST_SEEN_UPDATE = `, first_seen_at = CASE
+                 WHEN entity_state.first_seen_at IS NULL
+                   OR excluded.first_seen_at < entity_state.first_seen_at
+                 THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`;
+
+// Migration 0020 adds entity_state.first_seen_at. Migrations run on the push to main and the Worker
+// deploys with the release, but the writer stays compatible with schema 0019 in case the order ever
+// differs; 0020's trigger then fills first_seen_at for rows inserted without it.
+async function hasFirstSeenColumn(db: D1DatabaseSession | D1Database): Promise<boolean> {
+  try {
+    await db.prepare(`SELECT first_seen_at FROM entity_state LIMIT 0`).all();
+    return true;
+  } catch (err) {
+    if (err instanceof Error && /no such column: first_seen_at/.test(err.message)) return false;
+    throw err;
+  }
+}
+
+function lateHistoryStatements(
+  db: D1Database,
+  source: AuditSource,
+  late: { entity_key: string; row: Row; until: string },
+  input: { evaluatedAt: string },
+  guard: unknown[],
+): D1PreparedStatement[] {
+  const src = sourceId(source);
+  const id = source.findingIdentityColumns;
+  const idEq = id.map((c) => `${c} = ?`).join(" AND ");
+  const idValues = id.map((c) => late.row[c] ?? null);
+  const rank = `CASE status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END`;
+  // Only committed history: findings of a run whose recordRun() wrote its audit_runs row (this run's
+  // row is written earlier in the same batch), or from before the first recorded run (history that
+  // migrations 0019/0020 derived the changes from).
+  const committed = `(run_id IN (SELECT run_id FROM audit_runs)
+    OR evaluated_at < (SELECT MIN(evaluated_at) FROM audit_runs))`;
+  return [
+    db.prepare(
+      `DELETE FROM status_changes
+       WHERE source = ? AND entity_key = ? AND changed_at >= ? AND changed_at <= ? AND ${GUARD}`,
+    ).bind(src, late.entity_key, input.evaluatedAt, late.until, ...guard),
+    db.prepare(
+      `WITH runs AS (
+         SELECT evaluated_at, run_id,
+           CASE MAX(${rank}) WHEN 2 THEN 'critical' WHEN 1 THEN 'warning' ELSE 'safe' END AS status
+         FROM ${source.findingsTable}
+         WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at <= ? AND ${committed}
+           AND evaluated_at >= COALESCE(
+             (SELECT MAX(evaluated_at) FROM ${source.findingsTable}
+              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ? AND ${committed}), ?)
+         GROUP BY evaluated_at, run_id
+       ), c AS (
+         SELECT evaluated_at, run_id, status,
+           LAG(status) OVER (ORDER BY evaluated_at, run_id) AS prev
+         FROM runs
+       )
+       INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
+       SELECT lower(hex(randomblob(16))), ?, ?, c.prev, c.status, c.evaluated_at, c.run_id
+       FROM c
+       WHERE c.evaluated_at >= ? AND c.prev IS NOT c.status AND ${GUARD}`,
+    ).bind(
+      ...idValues,
+      late.until,
+      ...idValues,
+      input.evaluatedAt,
+      input.evaluatedAt,
+      src,
+      late.entity_key,
+      input.evaluatedAt,
+      ...guard,
+    ),
+  ];
 }

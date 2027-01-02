@@ -24,8 +24,10 @@ the same one-open-alert-per-entity rule.
 ## GET /api/audit/changes
 
 - Response gains `effective_since` (ISO 8601): the cutoff actually used. Equal to `since` unless
-  `since` is older than retained history (90 days), in which case it is the oldest retained change
-  (FR-013).
+  `since` is older than retained history, in which case it is now minus 90 days, the start of the
+  retained status changes (FR-013).
+- A read failure reports all 17 sources in `unavailable_sources`: the digest is one read now, not
+  one per source.
 - `previous_status` / `current_status` are last evaluated statuses. A data gap (`not_evaluated`) is
   no longer reported as a change; `previous_status: null` means the entity did not exist at the
   cutoff.
@@ -33,7 +35,8 @@ the same one-open-alert-per-entity rule.
 ## GET /api/audit/trend
 
 Shape unchanged. Counts are of known statuses per day; `not_evaluated` counts only entities never
-evaluated successfully by that day.
+evaluated successfully (as of now, for every day of the window). A read failure reports all 17
+sources as unavailable.
 
 ## GET /api/audit/summary
 

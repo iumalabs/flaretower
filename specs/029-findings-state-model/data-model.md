@@ -18,6 +18,7 @@ One row per audited entity. Never pruned.
 | `last_evaluated_at`     | TEXT          | time of the run that produced `last_status`                                                                                            |
 | `previous_evaluated_at` | TEXT          | the evaluation before `last_evaluated_at` (or a later-committed one between them); a late `safe` after it ends an acknowledged episode |
 | `last_seen_at`          | TEXT NOT NULL | last non-failed run that listed the entity, whatever its status                                                                        |
+| `first_seen_at` | TEXT | earliest sighting (migration 0020, backfilled from the findings); the trend counts an entity only from then on |
 | `stale_since`           | TEXT          | first `not_evaluated` after `last_evaluated_at`; NULL when fresh                                                                       |
 | `gone_at`               | TEXT          | set when absent from every non-failed run for 90 days                                                                                  |
 | `last_run_id`           | TEXT NOT NULL | run that last wrote this row                                                                                                           |

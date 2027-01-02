@@ -231,31 +231,37 @@ return the same answers as today's code on gap-free data and read at most ~10× 
 
 ### Tests for User Story 3
 
-- [ ] T032 [P] [US3] Add equivalence tests to `tests/unit/audit-changes.test.ts`: on gap-free seeded
+- [x] T032 [P] [US3] Add equivalence tests to `tests/unit/audit-changes.test.ts`: on gap-free seeded
       data the new digest equals today's `computeChanges`; with a gap, a move into `not_evaluated`
       is not a change (owner decision); a cutoff older than 90 days returns `effective_since`
-- [ ] T033 [P] [US3] Add equivalence tests to `tests/unit/audit-trend.test.ts`: backwards replay
+- [x] T033 [P] [US3] Add equivalence tests to `tests/unit/audit-trend.test.ts`: backwards replay
       from `entity_state` equals today's forward replay on gap-free data for 14 days
-- [ ] T034 [P] [US3] Add tests to `tests/unit/audit-summary.test.ts` and
+- [ ] T034 [P] [US3] (moved to PR 3, see note below) Add tests to `tests/unit/audit-summary.test.ts` and
       `tests/unit/module-badge-counts.test.ts`: counts come from `entity_state` and agree with the
       inbox total (FR-010)
-- [ ] T035 [P] [US3] Add `tests/unit/state-reads-bounded.test.ts`: run the new queries with
+- [x] T035 [P] [US3] Add `tests/unit/state-reads-bounded.test.ts`: run the new queries with
       `EXPLAIN QUERY PLAN` on the harness and fail if any of them scans a findings table
 
 ### Implementation for User Story 3
 
-- [ ] T036 [US3] Implement in `worker/state/reads.ts`: `knownState(db, sources)`,
+- [x] T036 [US3] Implement in `worker/state/reads.ts`: `knownState(db, sources)`,
       `stateAt(db, sources, cutoff)` from the earliest `status_changes` row after the cutoff,
       `oldestRetainedChange(db)`
-- [ ] T037 [US3] Rewrite `worker/modules/audit/changes.ts` on `stateAt` + `knownState`, removing
+- [x] T037 [US3] Rewrite `worker/modules/audit/changes.ts` on `stateAt` + `knownState`, removing
       `buildLatestPerEntityQuery`; add `effective_since` to `GET /api/audit/changes` in
       `worker/modules/audit/routes.ts`
-- [ ] T038 [US3] Rewrite `worker/modules/audit/trend.ts` to replay `status_changes` of the window
+- [x] T038 [US3] Rewrite `worker/modules/audit/trend.ts` to replay `status_changes` of the window
       backwards from `entity_state`
-- [ ] T039 [US3] Rewrite `worker/modules/audit/summary.ts` and the module badge counts to count
+- [ ] T039 [US3] (moved to PR 3, see note below) Rewrite `worker/modules/audit/summary.ts` and the module badge counts to count
       `entity_state` (skip `gone_at IS NOT NULL`)
-- [ ] T040 [US3] Check the digest in `scheduled()` (`worker/index.ts`) uses the new reads; extend
+- [x] T040 [US3] Check the digest in `scheduled()` (`worker/index.ts`) uses the new reads; extend
       `tests/unit/audit-digest.test.ts`
+
+**Note (PR 2)**: the posture summary and the badge counts already read only the latest run through
+an index, so they are not part of the cost #582 is about. Counting them from `entity_state` changes
+what users see (known status instead of the latest run, entities missing since then) and needs the
+"gone" rule of US4 to not count deleted resources; T034 and T039 therefore move to PR 3. T036 ships
+as `changedSince`, `stateAndChangesSince` and `effectiveSince` (90 days, the retention horizon).
 
 **Checkpoint**: PR 2 complete — open the PR (Closes #582; Refs #585).
 
