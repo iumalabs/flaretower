@@ -12,6 +12,13 @@ export const PRUNE_BUDGET = 20_000;
 /** Stop starting new batches after this long, whatever the budget left. */
 const PRUNE_TIME_MS = 10_000;
 
+// Findings are the evidence migrations 0019 and 0020 derive known state and status changes from, and
+// 0020 rebuilds status_changes (dropping 'gone' rows): neither job runs before both are applied. The
+// query throws on an older schema, and scheduled() reports it.
+async function requireStateSchema(db: D1Database): Promise<void> {
+  await db.prepare(`SELECT first_seen_at FROM entity_state LIMIT 0`).all();
+}
+
 const horizon = (now: Date) => new Date(now.getTime() - RETAINED_DAYS * DAY_MS).toISOString();
 
 // Every history table and the time column its age is read from (each has an index on it).
@@ -35,9 +42,7 @@ export async function pruneHistory(
   now: Date,
   clock: () => number = Date.now,
 ): Promise<PruneResult> {
-  // Findings are the evidence migration 0019 derives known state from: never prune them on a schema
-  // without it (the query throws, and scheduled() reports it).
-  await db.prepare(`SELECT 1 FROM state_versions LIMIT 1`).all();
+  await requireStateSchema(db);
   const cutoff = horizon(now);
   const started = clock();
   let deleted = 0;
@@ -63,11 +68,15 @@ export async function pruneHistory(
 
 // data-model.md: an entity absent from every successful listing of its source for 90 days is gone.
 // Its known state is kept with gone_at, the change is logged (to_status 'gone'), and an open alert
-// whose alert key has no entity left is closed as 'entity_gone'. The evidence is per source: another
-// entity of the same source was seen in the last 90 days, so its listing worked while this one was
-// missing. A source whose listing failed all that time (even inside partial module runs), or whose
-// entities all disappeared, marks nothing. A gone entity that shows up again is a new entity: a new
-// episode, a new first sighting (record-run.ts, transitions.ts).
+// whose alert key has no entity left is closed as 'entity_gone'.
+//
+// The evidence is a complete listing of the source after the entity was last seen: a non-failed run
+// of the module in the last 90 days with no failure marker of that source (keys.ts: a placeholder
+// key with status not_evaluated, such as DNS "(zone)" for a zone whose records could not be listed).
+// An empty listing counts, so a source whose last entity was deleted still marks it. A source with
+// a failure marker in every run since, even one zone of many, marks nothing: coarse, but a data gap
+// never closes an alert (FR-008). A gone entity that shows up again is a new entity: a new episode,
+// a new first sighting (record-run.ts, transitions.ts).
 //
 // Each source's writes claim the module's state version first, like recordRun(), so an overlapping
 // run that read the state before them retries instead of committing over them.
@@ -75,14 +84,24 @@ export async function markGone(
   db: D1Database,
   now: Date,
 ): Promise<{ gone: number; closed: number }> {
+  await requireStateSchema(db);
   const cutoff = horizon(now);
   const at = now.toISOString();
   let gone = 0;
   let closed = 0;
   for (const source of AUDIT_SOURCES) {
     const src = sourceId(source);
+    const placeholder = source.alertKeyColumns
+      .map((c) => `f.${c} LIKE '(%)' OR f.${c} LIKE '%<unknown>%'`)
+      .join(" OR ");
+    // Uncorrelated with the entity rows, so evaluated once per statement.
     const absent = `source = ? AND gone_at IS NULL AND last_seen_at < ?
-      AND EXISTS (SELECT 1 FROM entity_state s WHERE s.source = ? AND s.last_seen_at >= ?)`;
+      AND EXISTS (
+        SELECT 1 FROM audit_runs r
+        WHERE r.module = ? AND r.outcome <> 'failed' AND r.evaluated_at >= ?
+          AND NOT EXISTS (
+            SELECT 1 FROM ${source.findingsTable} f
+            WHERE f.run_id = r.run_id AND f.status = 'not_evaluated' AND (${placeholder})))`;
     // The alert key as entity_state stores it: JSON of the key columns (keys.ts), so the
     // (source, alert_key) index serves the lookup.
     const keyOpen = `e.alert_key = json_array(${
@@ -96,9 +115,9 @@ export async function markGone(
         `INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
          SELECT lower(hex(randomblob(16))), source, entity_key, last_status, 'gone', ?, 'retention'
          FROM entity_state WHERE ${absent}`,
-      ).bind(at, src, cutoff, src, cutoff),
+      ).bind(at, src, cutoff, source.module, cutoff),
       db.prepare(`UPDATE entity_state SET gone_at = ? WHERE ${absent}`)
-        .bind(at, src, cutoff, src, cutoff),
+        .bind(at, src, cutoff, source.module, cutoff),
       db.prepare(
         `UPDATE ${source.alertsTable} AS a SET resolved_at = ?, closed_reason = 'entity_gone'
          WHERE a.acknowledged_at IS NULL AND a.resolved_at IS NULL

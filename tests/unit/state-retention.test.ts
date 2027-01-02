@@ -256,8 +256,8 @@ Deno.test("retention: the fallback reason must match the alert's current severit
   assertEquals(alerts.map((a) => a.reason), ["reason unavailable"]);
 });
 
-Deno.test("retention: nothing is pruned before migration 0019", async () => {
-  const db = createTestDb({ until: "0019" });
+Deno.test("retention: nothing is pruned before migration 0020", async () => {
+  const db = createTestDb({ until: "0020" });
   bulkDns(db, 10, daysAgo(120));
   let failed = false;
   await pruneHistory(db.asD1(), NOW).catch(() => failed = true);
@@ -292,4 +292,57 @@ Deno.test("gone: the trend does not count an entity between gone and its return"
     ["2027-01-13", 0],
     ["2027-01-14", 1], // back on Jan 13 at noon
   ]);
+});
+
+Deno.test("retention: a late run replays from the known status when its finding was pruned", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", daysAgo(100), [host("warning")]);
+  await run(db, "exposure", "hostname", daysAgo(1), [host("not_evaluated")]);
+  await pruneHistory(db.asD1(), NOW);
+  // Two warning runs, committed out of order.
+  const a = { runId: "exposure-a", evaluatedAt: daysAgo(0.5) };
+  const b = { runId: "exposure-b", evaluatedAt: daysAgo(0.25) };
+  insertFindings(db, "exposure", "hostname", a, [host("warning")]);
+  insertFindings(db, "exposure", "hostname", b, [host("warning")]);
+  await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...b });
+  await recordRun(db.asD1(), { module: "exposure", trigger: "interactive", ...a });
+  assertEquals(db.rows(`SELECT from_status, to_status FROM status_changes`), []);
+});
+
+Deno.test("gone: one zone's failed listing keeps its records, an empty listing does not", async () => {
+  const db = createTestDb();
+  const rec = (zone: string, status: SeedRow["status"], type = "A"): SeedRow => ({
+    zone_name: zone,
+    record_name: type === "(zone)" ? zone : `www.${zone}`,
+    record_type: type,
+    content: "1",
+    status,
+  });
+  await run(db, "dns", "record", daysAgo(100), [rec("a.com", "warning"), rec("b.com", "safe")]);
+  // Zone a.com cannot be listed since; b.com can.
+  await run(db, "dns", "record", daysAgo(1), [
+    rec("a.com", "not_evaluated", "(zone)"),
+    rec("b.com", "safe"),
+  ]);
+  assertEquals(await markGone(db.asD1(), NOW), { gone: 0, closed: 0 });
+  assertEquals(openAlerts(db, "dns_alerts").length, 1);
+  // Later every zone lists, a.com now empty: its record is gone.
+  await run(db, "dns", "record", daysAgo(0.5), [
+    {
+      zone_name: "a.com",
+      record_name: "a.com",
+      record_type: "(empty)",
+      content: "",
+      status: "safe",
+    },
+    rec("b.com", "safe"),
+  ]);
+  assertEquals(await markGone(db.asD1(), NOW), { gone: 1, closed: 1 });
+});
+
+Deno.test("gone: nothing runs before migration 0020", async () => {
+  const db = createTestDb({ until: "0020" });
+  let failed = false;
+  await markGone(db.asD1(), NOW).catch(() => failed = true);
+  assertEquals(failed, true);
 });

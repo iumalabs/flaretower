@@ -190,6 +190,16 @@ async function attemptRecordRun(
   );
   const outcome = runOutcome(transitions);
   const guard = [input.module, version + 1, input.runId];
+  // Read after the version, so the guard covers it like the reads above.
+  const baselines = outcome === "failed" ? [] : await Promise.all(
+    sources.map((s, i) =>
+      Promise.all(
+        transitions[i].lateEvaluations.map((late) =>
+          lateBaseline(reader, s, late.entity_key, input.evaluatedAt, hasFirstSeen)
+        ),
+      )
+    ),
+  );
 
   const statements: D1PreparedStatement[] = [
     db.prepare(
@@ -273,9 +283,11 @@ async function attemptRecordRun(
           ),
         );
       }
-      for (const late of t.lateEvaluations) {
-        statements.push(...lateHistoryStatements(db, source, late, input, guard));
-      }
+      t.lateEvaluations.forEach((late, j) => {
+        statements.push(
+          ...lateHistoryStatements(db, source, late, baselines[i][j], input, guard),
+        );
+      });
       for (const op of t.alertOps) {
         if (op.kind === "resolve") resolveIndexes.push(statements.length);
         if (op.kind === "open") openedTables.add(source.alertsTable);
@@ -336,10 +348,46 @@ async function hasFirstSeenColumn(db: D1DatabaseSession | D1Database): Promise<b
   }
 }
 
+// The entity's known status just before a late run, for when the finding that set it is older than
+// the retained history (retention.ts prunes findings after 90 days): the status the change log
+// reached before that time, else the status the first later change moved from, else — with no change
+// retained at all — the known status, which then held all along. null for an entity first seen
+// after that time, or back after being gone.
+async function lateBaseline(
+  db: D1DatabaseSession,
+  source: AuditSource,
+  entityKey: string,
+  at: string,
+  hasFirstSeen: boolean,
+): Promise<KnownStatus | null> {
+  const src = sourceId(source);
+  const row = await db.prepare(
+    `SELECT
+       (SELECT to_status FROM status_changes WHERE source = ?1 AND entity_key = ?2 AND changed_at < ?3
+        ORDER BY changed_at DESC LIMIT 1) AS before_status,
+       (SELECT COALESCE(from_status, '') FROM status_changes
+        WHERE source = ?1 AND entity_key = ?2 AND changed_at >= ?3
+        ORDER BY changed_at LIMIT 1) AS after_from,
+       (SELECT last_status FROM entity_state WHERE source = ?1 AND entity_key = ?2) AS last_status,
+       (SELECT ${hasFirstSeen ? "first_seen_at" : "NULL"} FROM entity_state
+        WHERE source = ?1 AND entity_key = ?2) AS first_seen_at`,
+  ).bind(src, entityKey, at).first<{
+    before_status: KnownStatus | "gone" | null;
+    after_from: KnownStatus | "" | null;
+    last_status: KnownStatus | null;
+    first_seen_at: string | null;
+  }>();
+  if (!row) return null;
+  if (row.before_status !== null) return row.before_status === "gone" ? null : row.before_status;
+  if (row.after_from !== null) return row.after_from === "" ? null : row.after_from;
+  return row.first_seen_at !== null && row.first_seen_at < at ? row.last_status : null;
+}
+
 function lateHistoryStatements(
   db: D1Database,
   source: AuditSource,
   late: { entity_key: string; row: Row; until: string },
+  baseline: KnownStatus | null,
   input: { evaluatedAt: string },
   guard: unknown[],
 ): D1PreparedStatement[] {
@@ -370,7 +418,7 @@ function lateHistoryStatements(
          GROUP BY evaluated_at, run_id
        ), c AS (
          SELECT evaluated_at, run_id, status,
-           LAG(status) OVER (ORDER BY evaluated_at, run_id) AS prev
+           LAG(status, 1, ?) OVER (ORDER BY evaluated_at, run_id) AS prev
          FROM runs
        )
        INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
@@ -383,6 +431,7 @@ function lateHistoryStatements(
       ...idValues,
       input.evaluatedAt,
       input.evaluatedAt,
+      baseline,
       src,
       late.entity_key,
       input.evaluatedAt,
