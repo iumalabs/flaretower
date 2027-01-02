@@ -56,7 +56,8 @@ interface UnifiedAlert {
 function alertChange(a: UnifiedAlert): string {
   const opened = `${a.previous_status ?? "(new)"} → ${a.new_status} · ${a.detected_at}`;
   const current = a.current_status ?? a.new_status;
-  if (current === a.new_status || !a.status_changed_at) return opened;
+  // status_changed_at is set by every change in place, also one back to the opening severity.
+  if (!a.status_changed_at) return opened;
   return `${opened} · now ${current} since ${a.status_changed_at}`;
 }
 

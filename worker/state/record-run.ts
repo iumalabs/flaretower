@@ -69,8 +69,8 @@ async function readRun(
       `SELECT ${columns.join(", ")}, status FROM ${source.findingsTable} WHERE run_id = ?`,
     ).bind(runId).all<Row>(),
     db.prepare(
-      `SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at, last_seen_at,
-              stale_since, gone_at, last_run_id
+      `SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+              previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id
        FROM entity_state WHERE source = ?`,
     ).bind(sourceId(source)).all<EntityState>(),
     // Open alerts only — a handful per source, bounded by the partial unique index.
@@ -222,13 +222,14 @@ async function attemptRecordRun(
           db.prepare(
             `INSERT INTO entity_state
                (source, entity_key, alert_key, identity_json, last_status, last_evaluated_at,
-                last_seen_at, stale_since, gone_at, last_run_id)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
+                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
              ON CONFLICT (source, entity_key) DO UPDATE SET
                alert_key = excluded.alert_key,
                identity_json = excluded.identity_json,
                last_status = excluded.last_status,
                last_evaluated_at = excluded.last_evaluated_at,
+               previous_evaluated_at = excluded.previous_evaluated_at,
                last_seen_at = excluded.last_seen_at,
                stale_since = excluded.stale_since,
                gone_at = excluded.gone_at,
@@ -240,6 +241,7 @@ async function attemptRecordRun(
             s.identity_json,
             s.last_status,
             s.last_evaluated_at,
+            s.previous_evaluated_at,
             s.last_seen_at,
             s.stale_since,
             s.gone_at,

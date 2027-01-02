@@ -437,3 +437,42 @@ Deno.test("review 2: an evaluation that commits after a newer data gap still cou
   );
   assertEquals(openAlerts(db, "exposure_alerts").length, 1);
 });
+
+// --- Third review of #587 ------------------------------------------------------------------------
+
+Deno.test("review 3: a late safe run ends an acknowledged episode the newer run kept quiet", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", 1, [host("warning")]);
+  db.sqlite.exec(`UPDATE exposure_alerts SET acknowledged_at = '${hour(1)}'`);
+  await run(db, "exposure", "hostname", 3, [host("critical")]); // commits first
+  assertEquals(openAlerts(db, "exposure_alerts").length, 0);
+  await run(db, "exposure", "hostname", 2, [host("safe")]); // older run, committed later
+  const open = openAlerts(db, "exposure_alerts");
+  assertEquals(open.map((a) => [a.previous_status, a.current_status]), [["safe", "critical"]]);
+  const [s] = state(db, "exposure/hostname");
+  assertEquals([s.last_status, s.last_evaluated_at], ["critical", hour(3)]);
+  // A later unchanged critical run opens nothing more.
+  await run(db, "exposure", "hostname", 4, [host("critical")]);
+  assertEquals(openAlerts(db, "exposure_alerts").length, 1);
+});
+
+Deno.test("review 3: a late safe run older than the compared evaluation changes nothing", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", 2, [host("warning")]);
+  db.sqlite.exec(`UPDATE exposure_alerts SET acknowledged_at = '${hour(2)}'`);
+  await run(db, "exposure", "hostname", 3, [host("critical")]);
+  await run(db, "exposure", "hostname", 1, [host("safe")]); // before the acknowledged warning
+  assertEquals(openAlerts(db, "exposure_alerts").length, 0);
+});
+
+Deno.test("review 3: gaps committed in reverse order keep the first gap", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", 1, [host("safe")]);
+  await run(db, "exposure", "hostname", 3, [host("not_evaluated")]);
+  await run(db, "exposure", "hostname", 2, [host("not_evaluated")]);
+  const [s] = state(db, "exposure/hostname");
+  assertEquals(
+    [s.last_status, s.stale_since, s.last_seen_at, s.last_run_id],
+    ["safe", hour(2), hour(3), "r3"],
+  );
+});

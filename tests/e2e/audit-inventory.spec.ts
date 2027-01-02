@@ -521,3 +521,32 @@ test("specs/029 — an alert that escalated in place shows its current severity 
   await expect(page.getByTestId("findings-row-a3").getByText(change)).toBeVisible();
   await expect(page.getByText(change).first()).toBeVisible();
 });
+
+test("specs/029 — an alert back at its opening severity still shows when it changed", async ({ page }) => {
+  const returned = {
+    ...MOCK_ALERT_A1,
+    id: "a4",
+    previous_status: "safe",
+    new_status: "critical",
+    current_status: "critical",
+    status_changed_at: "2026-08-12T07:00:00Z",
+    detected_at: "2026-08-01T06:00:00Z",
+  };
+  await page.route("**/api/audit/alerts*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        alerts: [returned],
+        critical_alert: returned,
+        unavailable_sources: [],
+        pagination: { page: 1, page_size: 50, total: 1, total_pages: 1 },
+      }),
+    }));
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Audit & Drift" }).click();
+  await page.getByRole("tab", { name: "Unified alerts inbox" }).click();
+
+  const change = "safe → critical · 2026-08-01T06:00:00Z · now critical since 2026-08-12T07:00:00Z";
+  await expect(page.getByTestId("findings-row-a4").getByText(change)).toBeVisible();
+});

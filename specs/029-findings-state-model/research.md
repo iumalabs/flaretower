@@ -60,6 +60,11 @@ After review (#587), the decision per alert key in a run is:
 - per entity, an evaluation is compared with the last evaluation and a data gap with the last
   sighting, so a newer gap never hides an older but still most recent evaluation; the key's status
   before a run comes from evaluations (`last_evaluated_at`), never from sightings.
+- a result that commits behind a newer one changes only what it alone knows: a data gap after the
+  last evaluation moves `stale_since` back to it, and an evaluation between the entity's last two
+  becomes `previous_evaluated_at`. A late `safe` of every entity of a key, after the evaluation the
+  newer run compared with, ends an acknowledged episode: if the key is a problem now and has no open
+  alert, one is opened (FR-009 under overlapping runs).
 
 Acknowledgement needs no extra state: an acknowledged alert is not open, and a new alert opens only
 on a transition from none/`safe`, so repeated `warning` runs after an acknowledgement open nothing
@@ -165,10 +170,11 @@ D1 frees pages of deleted rows for reuse; the file size may not shrink, but it s
    (`closed_reason = 'resolved'`);
 7. makes alerts match the backfilled state. A key's status is the worst known status of its entities
    evaluated by the latest run that evaluated any of them. An open alert takes that status when it
-   is a problem of another severity. A problem key without an open alert gets one, dated by the
-   change into that status, unless its newest alert was acknowledged and no entity of the key was
-   evaluated `safe` after the acknowledgement. This recovers alerts a run skipped when the Worker
-   was deployed before the migration (see the deploy-order risk below);
+   is a problem of another severity. A problem key without an open alert gets one, opened as the
+   start of its episode (the latest change from none/`safe` into a problem, from `status_changes`)
+   with a later change of severity as `current_status`, unless its newest alert was acknowledged and
+   no run after the acknowledgement evaluated every record of the key `safe`. This recovers alerts a
+   run skipped when the Worker was deployed before the migration (see the deploy-order risk below);
 8. creates `state_versions` (one row per module) for the optimistic lock.
 
 Every statement is idempotent (`INSERT … ON CONFLICT DO NOTHING`, `WHERE closed_reason IS NULL`

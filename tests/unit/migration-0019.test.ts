@@ -322,3 +322,60 @@ Deno.test("0019: a recovered alert keeps the reason and time of its finding", as
   const { alerts } = await queryUnifiedAlerts(db.asD1());
   assertEquals(alerts.map((a) => [a.detectedAt, a.reason]), [[at(2), "no Access application"]]);
 });
+
+// --- Third review of #587 ------------------------------------------------------------------------
+
+Deno.test("0019: a DNS acknowledgement ends only with a run where every record is safe", () => {
+  const db = createTestDb({ until: "0019" });
+  const seen = (d: number, rows: SeedRow[]) =>
+    insertFindings(db, "dns", "record", { runId: `r${d}`, evaluatedAt: at(d) }, rows);
+  seen(5, [www("warning", "A")]);
+  alertRow(db, "dns_alerts", {
+    id: "ack",
+    zone_name: "example.com",
+    record_name: "www",
+    record_type: "CNAME",
+    detected_at: at(5),
+    acknowledged_at: at(4.5),
+  });
+  seen(4, [www("warning", "A"), www("safe", "B")]); // a safe record added, A unchanged
+  applyMigration(db, MIGRATION);
+  assertEquals(openAlerts(db, "dns_alerts"), []);
+});
+
+Deno.test("0019: content switching back to a known-safe value still ends the episode", () => {
+  const db = createTestDb({ until: "0019" });
+  const seen = (d: number, rows: SeedRow[]) =>
+    insertFindings(db, "dns", "record", { runId: `r${d}`, evaluatedAt: at(d) }, rows);
+  seen(6, [www("safe", "B")]);
+  seen(5, [www("warning", "A")]);
+  alertRow(db, "dns_alerts", {
+    id: "ack",
+    zone_name: "example.com",
+    record_name: "www",
+    record_type: "CNAME",
+    detected_at: at(5),
+    acknowledged_at: at(4.5),
+  });
+  seen(4, [www("safe", "B")]); // no per-content status change: B was already safe
+  seen(3, [www("critical", "A")]);
+  applyMigration(db, MIGRATION);
+  assertEquals(openAlerts(db, "dns_alerts").map((a) => a.current_status), ["critical"]);
+});
+
+Deno.test("0019: a recovered alert keeps its opening transition and later escalation", () => {
+  const db = createTestDb({ until: "0019" });
+  const seen = (d: number, status: SeedRow["status"]) =>
+    insertFindings(db, "exposure", "hostname", { runId: `r${d}`, evaluatedAt: at(d) }, [
+      host(status),
+    ]);
+  seen(4, "safe");
+  seen(3, "warning");
+  seen(2, "critical");
+  applyMigration(db, MIGRATION);
+  const [a] = openAlerts(db, "exposure_alerts");
+  assertEquals(
+    [a.previous_status, a.new_status, a.detected_at, a.current_status, a.status_changed_at],
+    ["safe", "warning", at(3), "critical", at(2)],
+  );
+});

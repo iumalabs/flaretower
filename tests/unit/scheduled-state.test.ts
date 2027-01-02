@@ -2,8 +2,10 @@
 // path and the scheduled handler update known state and alerts identically, because both go
 // through the module's one evaluation function and recordRun().
 import { assertEquals, assertNotEquals } from "@std/assert";
+import { Hono } from "hono";
 import worker from "../../worker/index.ts";
-import { runEvaluation } from "../../worker/modules/workers-access-exposure/routes.ts";
+import type { AccessIdentity } from "../../worker/auth/access-jwt.ts";
+import { exposureRoutes } from "../../worker/modules/workers-access-exposure/routes.ts";
 import { createTestDb, type SqliteD1 } from "./helpers/sqlite-d1.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -54,6 +56,17 @@ const exposureState = (db: SqliteD1) => ({
   outcomes: db.rows(`SELECT outcome FROM audit_runs WHERE module = 'exposure'`),
 });
 
+// The real route as worker/index.ts mounts it, past accessAuth (tested in exposure-auth.test.ts).
+const evaluateRoute = (env: never) => {
+  const app = new Hono<{ Variables: { identity: AccessIdentity } }>();
+  app.use("*", async (c, next) => {
+    c.set("identity", { sub: "u1", email: "admin@example.com", role: "admin" });
+    await next();
+  });
+  app.route("/api/exposure", exposureRoutes);
+  return app.request("/api/exposure/evaluate", { method: "POST" }, env);
+};
+
 Deno.test("POST /evaluate and the scheduled handler produce the same state and alerts", async () => {
   const interactive = createTestDb();
   const scheduled = createTestDb();
@@ -66,7 +79,8 @@ Deno.test("POST /evaluate and the scheduled handler produce the same state and a
     }) as never;
 
   await withExposureApi(async () => {
-    await runEvaluation(env(interactive), "interactive");
+    const res = await evaluateRoute(env(interactive));
+    assertEquals(res.status, 202);
     await worker.scheduled!(
       { cron: "0 * * * *", scheduledTime: 0, noRetry() {} },
       env(scheduled),
@@ -77,4 +91,8 @@ Deno.test("POST /evaluate and the scheduled handler produce the same state and a
   const a = exposureState(interactive);
   assertNotEquals(a.alerts.length, 0);
   assertEquals(exposureState(scheduled), a);
+  const trigger = (db: SqliteD1) =>
+    db.rows(`SELECT DISTINCT run_trigger FROM exposure_findings`).map((r) => r.run_trigger);
+  assertEquals(trigger(interactive), ["interactive"]);
+  assertEquals(trigger(scheduled), ["scheduled"]);
 });
