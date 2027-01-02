@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import { buildPagesInventory } from "./inventory.ts";
@@ -408,18 +409,21 @@ interface DeploymentAlertRow {
 pagesRoutes.get("/alerts", async (c) => {
   const [{ results: domainRows }, { results: subdomainRows }, { results: deploymentRows }] =
     await Promise.all([
-      c.env.DB.prepare(
+      queryAlertRows<DomainAlertRow>(
+        c.env.DB,
         `SELECT id, project_name, domain_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_domain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<DomainAlertRow>(),
-      c.env.DB.prepare(
+      ),
+      queryAlertRows<SubdomainAlertRow>(
+        c.env.DB,
         `SELECT id, project_name, subdomain, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_subdomain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<SubdomainAlertRow>(),
-      c.env.DB.prepare(
+      ),
+      queryAlertRows<DeploymentAlertRow>(
+        c.env.DB,
         `SELECT id, project_name, deployment_id, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_deployment_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<DeploymentAlertRow>(),
+      ),
     ]);
 
   return c.json({

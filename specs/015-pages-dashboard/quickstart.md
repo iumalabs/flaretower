@@ -22,9 +22,10 @@ visibly distinct states, none fabricated.
 
 ## Scenario 3 — Health unchanged
 
-Compare each project's Health pill against the existing `GET /api/pages/inventory` subdomain-exposure
-values from before this feature (or against `worker/modules/pages/evaluate.ts`'s own logic read
-directly) — confirm byte-for-byte the same status/reason, proving no severity logic changed.
+Compare each project's Health pill against the existing `GET /api/pages/inventory`
+subdomain-exposure values from before this feature (or against `worker/modules/pages/evaluate.ts`'s
+own logic read directly) — confirm byte-for-byte the same status/reason, proving no severity logic
+changed.
 
-Run all 3 scenarios end-to-end against a real scratch Cloudflare test account before considering this
-module done — same real-account caveat as every prior module's own quickstart.
+Run all 3 scenarios end-to-end against a real scratch Cloudflare test account before considering
+this module done — same real-account caveat as every prior module's own quickstart.

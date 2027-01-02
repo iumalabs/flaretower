@@ -2,6 +2,7 @@
 // severity and the reason from the run that set it.
 import { assertEquals } from "@std/assert";
 import { queryUnifiedAlerts } from "../../worker/modules/audit/inbox.ts";
+import { dnsRoutes } from "../../worker/modules/dns/routes.ts";
 import { recordRun } from "../../worker/state/record-run.ts";
 import { createTestDb } from "./helpers/sqlite-d1.ts";
 import { hour, insertFindings } from "./helpers/seed-findings.ts";
@@ -30,4 +31,20 @@ Deno.test("inbox: an escalated alert shows its current severity and current reas
   assertEquals(alerts[0].currentStatus, "critical");
   assertEquals(alerts[0].statusChangedAt, hour(2));
   assertEquals(alerts[0].reason, "expired");
+});
+
+// research.md §6: between a deploy of this code and migration 0019, alert reads still work.
+Deno.test("inbox and module alert lists read the old schema before migration 0019", async () => {
+  const db = createTestDb({ until: "0019" });
+  db.sqlite.exec(
+    `INSERT INTO dns_alerts (id, zone_name, record_name, record_type, new_status, run_id, detected_at)
+     VALUES ('a1', 'example.com', 'www', 'CNAME', 'critical', 'r1', '${hour(1)}')`,
+  );
+  const { alerts, unavailableSources } = await queryUnifiedAlerts(db.asD1());
+  assertEquals(unavailableSources, []);
+  assertEquals(alerts.map((a) => [a.currentStatus, a.statusChangedAt]), [["critical", null]]);
+  const res = await dnsRoutes.request("/alerts", {}, { DB: db.asD1() });
+  assertEquals(res.status, 200);
+  const body = await res.json() as { alerts: { current_status: string }[] };
+  assertEquals(body.alerts.map((a) => a.current_status), ["critical"]);
 });

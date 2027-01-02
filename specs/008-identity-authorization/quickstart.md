@@ -28,8 +28,8 @@
 
 ## Scenario 4 — a `member` cannot acknowledge; an `admin` can (User Story 2)
 
-1. As identity B (`member`), `POST` an acknowledge on any outstanding alert in any module →
-   `403`, and the alert's `acknowledged_at` remains unchanged (confirm via that module's own
+1. As identity B (`member`), `POST` an acknowledge on any outstanding alert in any module → `403`,
+   and the alert's `acknowledged_at` remains unchanged (confirm via that module's own
    `GET /alerts`).
 2. As identity A (`admin`), `POST /api/identity/users/{B's sub}/role` with `{"role": "admin"}` →
    `200`.

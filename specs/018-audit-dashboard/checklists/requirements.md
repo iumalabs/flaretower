@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Audit Dashboard
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-13
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-13 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 

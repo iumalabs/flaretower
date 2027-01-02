@@ -13,16 +13,16 @@ backend follows Cloudflare's Audit Logs API cursor itself up to a safe cap (mirr
 stopping; (2) the six module dashboard tables (DNS, Workers, Storage, Security, Zero Trust, Pages)
 gain real server-side pagination — `GET .../inventory` accepts `page`/`page_size`, plus `sort_key`/
 `sort_dir` (sorting must move server-side alongside pagination, since FR-006 requires sort to apply
-across the whole result set, not just the page currently in the browser). The shared
-`FindingsTable` component gains an opt-in server-side-pagination mode (page footer + delegated
-sort) while keeping its existing fully-local mode as the default for any caller that doesn't opt in.
+across the whole result set, not just the page currently in the browser). The shared `FindingsTable`
+component gains an opt-in server-side-pagination mode (page footer + delegated sort) while keeping
+its existing fully-local mode as the default for any caller that doesn't opt in.
 
 ## Technical Context
 
 **Language/Version**: TypeScript (strict), Deno 2.9+
 
-**Primary Dependencies**: Hono (Worker routing), React (SPA), Cloudflare Workers bindings + D1,
-Deno test runner, Playwright (`npm:@playwright/test` via Deno)
+**Primary Dependencies**: Hono (Worker routing), React (SPA), Cloudflare Workers bindings + D1, Deno
+test runner, Playwright (`npm:@playwright/test` via Deno)
 
 **Storage**: D1 — no new tables/migrations. Existing `<module>_findings` tables gain `LIMIT`/
 `OFFSET` and a parallel `COUNT(*)` on their existing per-run `SELECT`; no schema change.
@@ -36,14 +36,14 @@ cursor-follow loop; Playwright extends each of the 7 affected pages' existing sp
 
 **Project Type**: Web application (Worker backend + React SPA, single repo, existing structure)
 
-**Performance Goals**: A page request for any module dashboard returns in bounded time
-independent of total account size (SC-002) — achieved by querying only `page_size` rows via SQL
-`LIMIT`/`OFFSET` rather than fetching the full result set and slicing in the Worker or browser.
+**Performance Goals**: A page request for any module dashboard returns in bounded time independent
+of total account size (SC-002) — achieved by querying only `page_size` rows via SQL `LIMIT`/`OFFSET`
+rather than fetching the full result set and slicing in the Worker or browser.
 
 **Constraints**: No new Cloudflare API token scope (Audit log continues using the `Audit Logs Read`
 scope from spec 012). Module dashboard tables' existing D1 schemas are unchanged — pagination is a
 query-shape change, not a data-model change. Storage's KV key-listing non-goal (specs/016) is
-unaffected — Storage's *findings* table (already D1-persisted, one row per R2 bucket/KV namespace/
+unaffected — Storage's _findings_ table (already D1-persisted, one row per R2 bucket/KV namespace/
 D1 database) is what gets paginated, not a live KV key enumeration.
 
 **Scale/Scope**: 7 pages (6 module dashboards + Audit log), 1 shared table component
@@ -52,11 +52,10 @@ D1 database) is what gets paginated, not a live KV key enumeration.
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-- **Principle I/II (Access-only auth, JWT validation)**: No change — reuses existing `/api/*`
-  routes already behind the shared JWT middleware; new query params carry no auth implications.
-  PASS.
+- **Principle I/II (Access-only auth, JWT validation)**: No change — reuses existing `/api/*` routes
+  already behind the shared JWT middleware; new query params carry no auth implications. PASS.
 - **Principle III (single Worker, shared audit logic)**: Pagination/sort params only affect the
   interactive `GET /inventory` read path, not the scheduled evaluation/audit logic itself (which
   still evaluates and persists the full result set every run, unchanged). N/A to the audit logic
@@ -74,8 +73,8 @@ No violations. Proceeding to Phase 0.
 
 **Post-design re-check** (after research.md/data-model.md/contracts/quickstart.md): the sort-key
 whitelist (research.md §3) and 400-on-invalid-param validation (data-model.md) were added during
-design specifically to close a SQL-injection surface (Principle VIII's spirit — least-privilege,
-no unvalidated input reaching a query) that a naive implementation could have introduced. No new
+design specifically to close a SQL-injection surface (Principle VIII's spirit — least-privilege, no
+unvalidated input reaching a query) that a naive implementation could have introduced. No new
 violations. Still PASS across all principles.
 
 ## Project Structure
@@ -146,9 +145,9 @@ tests/e2e/
 **Structure Decision**: Single Cloudflare Worker + React SPA (existing project structure,
 unchanged). One new small shared backend helper (`worker/pagination.ts`) avoids duplicating
 LIMIT/OFFSET/sort-validation logic six times; one shared frontend component (`FindingsTable`)
-already exists and is extended rather than forked per module, per the project's own established
-"one shared table implementation" pattern (specs/009-design-system-alignment/research.md §4).
+already exists and is extended rather than forked per module, per the project's own established "one
+shared table implementation" pattern (specs/009-design-system-alignment/research.md §4).
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

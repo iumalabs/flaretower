@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Workers & Access Exposure
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-07
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-07 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,11 +30,10 @@
 
 ## Notes
 
-- No [NEEDS CLARIFICATION] markers were needed: every ambiguous point had a
-  reasonable default derivable from the constitution (§2 module scope, the
-  two-operating-modes requirement, read-only-first token scoping) or from
-  the founding brief's own examples, and is recorded in the Assumptions
-  section.
-- Scope is deliberately bounded to detection only (FR-012); mutation
-  (e.g. attaching an Access application from the UI) and historical drift
-  browsing (Module 7) are explicitly out of scope for this spec.
+- No [NEEDS CLARIFICATION] markers were needed: every ambiguous point had a reasonable default
+  derivable from the constitution (§2 module scope, the two-operating-modes requirement,
+  read-only-first token scoping) or from the founding brief's own examples, and is recorded in the
+  Assumptions section.
+- Scope is deliberately bounded to detection only (FR-012); mutation (e.g. attaching an Access
+  application from the UI) and historical drift browsing (Module 7) are explicitly out of scope for
+  this spec.

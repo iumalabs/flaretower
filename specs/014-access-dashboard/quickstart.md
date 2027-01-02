@@ -18,13 +18,15 @@
 `GET /api/zero-trust/inventory` — every application shows its real policy count, covered hostname
 count (with the multi-hostname app showing more than 1), identity summary (the Okta app shows "Okta"
 or the real provider name, the service-token-only app shows "service token", never a raw ID), and
-session duration. Existing status (safe/warning/not_evaluated) is unchanged from before this feature.
+session duration. Existing status (safe/warning/not_evaluated) is unchanged from before this
+feature.
 
 ## Scenario 2 — policy detail shows accurate plain-language rules (User Story 2)
 
 Select the Okta-backed application: its policy detail shows ALLOW/REQUIRE/DENY lines matching its
-real policy configuration, with the identity-provider rule showing the real provider name. Select the
-open (`bypass`/`allow`+`everyone`) application: its rules show plainly that it grants broad access.
+real policy configuration, with the identity-provider rule showing the real provider name. Select
+the open (`bypass`/`allow`+`everyone`) application: its rules show plainly that it grants broad
+access.
 
 ## Scenario 3 — Access Groups panel (User Story 3)
 
@@ -33,5 +35,5 @@ shows 0, not omitted. Temporarily revoke Groups-read access (or point at a scope
 reconfirm: the panel shows an explicit "not available" state, the applications table and policy
 detail are unaffected.
 
-Run all 3 scenarios end-to-end against a real scratch Cloudflare test account before considering this
-module done — same real-account caveat as every prior module's own quickstart.
+Run all 3 scenarios end-to-end against a real scratch Cloudflare test account before considering
+this module done — same real-account caveat as every prior module's own quickstart.

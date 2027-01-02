@@ -1,16 +1,16 @@
 # Data Model: List Pagination
 
-No new D1 tables or columns — this feature changes how existing `<module>_findings` rows are
-queried and returned, not what's persisted. The "entities" below are request/response shapes.
+No new D1 tables or columns — this feature changes how existing `<module>_findings` rows are queried
+and returned, not what's persisted. The "entities" below are request/response shapes.
 
 ## Pagination request params (shared shape, all 6 module `GET /inventory` routes)
 
-| Param       | Type   | Default | Validation |
-|-------------|--------|---------|------------|
-| `page`      | number | `1`     | integer ≥ 1; non-integer/≤0 → 400 |
-| `page_size` | number | `50`    | integer, 1–200 inclusive; out of range → 400 |
+| Param       | Type   | Default                         | Validation                                                                          |
+| ----------- | ------ | ------------------------------- | ----------------------------------------------------------------------------------- |
+| `page`      | number | `1`                             | integer ≥ 1; non-integer/≤0 → 400                                                   |
+| `page_size` | number | `50`                            | integer, 1–200 inclusive; out of range → 400                                        |
 | `sort_key`  | string | module's existing default order | must be one of that module's whitelisted sortable columns; unrecognized value → 400 |
-| `sort_dir`  | string | `asc`   | `asc` \| `desc`; anything else → 400 |
+| `sort_dir`  | string | `asc`                           | `asc` \| `desc`; anything else → 400                                                |
 
 Rejecting invalid values with 400 (rather than silently clamping) follows the project's existing
 input-validation convention (`worker/modules/audit/routes.ts`'s `since` param handling).
@@ -30,14 +30,14 @@ interface PaginationEnvelope {
 
 ## Per-module pagination scope
 
-| Module      | Paginated unit | Scope |
-|-------------|-----------------|-------|
-| Workers     | one row per Worker | account-wide (flat) |
-| DNS         | one row per DNS record | within the currently-selected zone (existing `zone` query param) |
-| Storage     | one row per R2 bucket / KV namespace / D1 database | **three independent envelopes**, one per collection, in one response |
-| Security    | one row per zone | account-wide (flat) — confirmed against specs/017 |
-| Zero Trust  | one row per Access application | account-wide (flat) — reconfirm against current `ZeroTrustInventory.tsx` before implementation |
-| Pages       | one row per Pages project | account-wide (flat) — reconfirm against current `PagesInventory.tsx` before implementation |
+| Module     | Paginated unit                                     | Scope                                                                                          |
+| ---------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Workers    | one row per Worker                                 | account-wide (flat)                                                                            |
+| DNS        | one row per DNS record                             | within the currently-selected zone (existing `zone` query param)                               |
+| Storage    | one row per R2 bucket / KV namespace / D1 database | **three independent envelopes**, one per collection, in one response                           |
+| Security   | one row per zone                                   | account-wide (flat) — confirmed against specs/017                                              |
+| Zero Trust | one row per Access application                     | account-wide (flat) — reconfirm against current `ZeroTrustInventory.tsx` before implementation |
+| Pages      | one row per Pages project                          | account-wide (flat) — reconfirm against current `PagesInventory.tsx` before implementation     |
 
 Storage's response gains three envelopes, e.g.:
 
@@ -79,5 +79,7 @@ interface AuditLogFetchResult {
 }
 ```
 
-Replaces `fetchAccountAuditLog()`'s current bare `RecentChangeEntry[]` return type. `GET
-/api/audit/log` forwards `entries.length` as the total shown and `truncated` as-is to the frontend.
+Replaces `fetchAccountAuditLog()`'s current bare `RecentChangeEntry[]` return type.
+`GET
+/api/audit/log` forwards `entries.length` as the total shown and `truncated` as-is to the
+frontend.

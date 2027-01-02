@@ -1,16 +1,16 @@
 # API Contract Changes: Findings State Model
 
-All changes are additive: existing fields keep their names and meaning unless stated. All routes stay
-behind Access JWT validation (Principle II). No new route is added.
+All changes are additive: existing fields keep their names and meaning unless stated. All routes
+stay behind Access JWT validation (Principle II). No new route is added.
 
 ## GET /api/audit/alerts (Unified Alerts Inbox)
 
 Each alert gains:
 
-| field | type | meaning |
-| --- | --- | --- |
-| `current_status` | `"warning" \| "critical"` | severity now; the inbox and Overview show this |
-| `status_changed_at` | ISO 8601 \| null | when `current_status` last changed |
+| field               | type                      | meaning                                        |
+| ------------------- | ------------------------- | ---------------------------------------------- |
+| `current_status`    | `"warning" \| "critical"` | severity now; the inbox and Overview show this |
+| `status_changed_at` | ISO 8601 \| null          | when `current_status` last changed             |
 
 `new_status` and `previous_status` still describe the transition that opened the alert. The total
 and every per-module count are computed from the same set of open alerts (FR-010), at most one per

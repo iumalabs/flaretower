@@ -7,7 +7,8 @@
 **Input**: Design documents from `/specs/013-dns-dashboard/`
 
 **Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md),
-[data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md), [quickstart.md](./quickstart.md)
+[data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md),
+[quickstart.md](./quickstart.md)
 
 **Tests**: Included and REQUIRED (constitution Principle VI).
 
@@ -56,18 +57,21 @@ Module 2's existing files rather than scaffolding a new module.
 
 ### Implementation for User Story 2
 
-- [x] T005 [US2] Add `worker/db/migrations/0009_dns_findings_add_ttl.sql`: `ALTER TABLE dns_findings
+- [x] T005 [US2] Add `worker/db/migrations/0009_dns_findings_add_ttl.sql`:
+      `ALTER TABLE dns_findings
       ADD COLUMN ttl INTEGER` (data-model.md).
-- [x] T006 [P] [US2] Extend `worker/modules/dns/types.ts`: add `ttl?: number` to `DnsRecord`, `ttl:
+- [x] T006 [P] [US2] Extend `worker/modules/dns/types.ts`: add `ttl?: number` to `DnsRecord`,
+      `ttl:
       number | null` to `DnsRecordEvaluation`.
 - [x] T007 [US2] Extend `worker/modules/dns/inventory.ts`'s `RawDnsRecord`/`buildDnsInventory()` to
-      capture `ttl` from the existing `listZoneRecords()` response (research.md §1). Depends on T006.
+      capture `ttl` from the existing `listZoneRecords()` response (research.md §1). Depends on
+      T006.
 - [x] T008 [US2] Extend `worker/modules/dns/evaluate.ts`'s `evaluateRecord()` to carry `ttl` through
       into its returned `DnsRecordEvaluation` unchanged (pure pass-through, no new branch). Depends
       on T006, T007.
-- [x] T009 [US2] Extend `worker/modules/dns/routes.ts`: persist `ttl` in `runDnsEvaluation`'s INSERT,
-      read it back in `GET /inventory`'s response (`ttl` field, contracts/api.md). Depends on T005,
-      T008.
+- [x] T009 [US2] Extend `worker/modules/dns/routes.ts`: persist `ttl` in `runDnsEvaluation`'s
+      INSERT, read it back in `GET /inventory`'s response (`ttl` field, contracts/api.md). Depends
+      on T005, T008.
 - [x] T010 [US2] Extend `DnsInventory.tsx` (T002): add Proxy and TTL columns to the table (a small
       local `ProxyStatusPill` presentational helper — proxied/DNS-only/not-applicable — distinct
       from the existing Finding status pill FindingsTable already renders).
@@ -131,8 +135,8 @@ tasks are sequenced after US2's for those two files specifically.
 
 ### Parallel Opportunities
 
-T003/T004 in parallel; T006 parallel with T005 (different files); T011/T012/T013 in parallel; T014 is
-one task covering two independent pure functions, doable as one unit.
+T003/T004 in parallel; T006 parallel with T005 (different files); T011/T012/T013 in parallel; T014
+is one task covering two independent pure functions, doable as one unit.
 
 ---
 
@@ -156,5 +160,5 @@ independently shippable before any new Finding logic exists.
 - T009/T016 and T010/T017 are the two files (`routes.ts`, `DnsInventory.tsx`) touched across both
   US2 and US3 — review each extension with that in mind, same caveat as every prior module's
   equivalent shared-file task.
-- Run `quickstart.md` in full (T018) before considering Module 013 done — same real-account caveat as
-  every prior module.
+- Run `quickstart.md` in full (T018) before considering Module 013 done — same real-account caveat
+  as every prior module.

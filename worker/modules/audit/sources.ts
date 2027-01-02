@@ -253,22 +253,25 @@ export function labelSqlExpr(columns: string[], tablePrefix?: string): string {
 // specs/027-overview-dashboard-redesign — a correlated subquery (not a
 // JOIN) linking an alert row to its originating finding row's `reason`:
 // same run (see below), plus equality on every one of the source's
-// alertLabelColumns (guaranteed present on both tables, unlike
+// alertKeyColumns (guaranteed present on both tables, unlike
 // findingIdentityColumns — e.g. DNS's `content` column exists only on
 // dns_findings, not dns_alerts). A subquery + LIMIT 1, rather than a
 // LEFT JOIN, deliberately avoids fanning an alert row out into duplicates
-// if alertLabelColumns alone isn't a unique key within that run (DNS: two
+// if alertKeyColumns alone isn't a unique key within that run (DNS: two
 // records can share zone_name/record_name/record_type with different
 // content) — at most one reason per alert either way, never a
 // multiplied row count.
 export function reasonSubquery(source: AuditSource, alertAlias: string): string {
-  const equalities = source.alertLabelColumns
+  // specs/029: matched on the stable alert key (a label such as a token name can change), from the
+  // run that set the alert's current severity (status_changed_at) or opened it. Within that run, a
+  // finding with the alert's current severity wins — a DNS key can have records of several
+  // statuses. Both times are a run's evaluated_at (indexed, migration 0018).
+  const equalities = source.alertKeyColumns
     .map((c) => `f.${c} = ${alertAlias}.${c}`)
     .join(" AND ");
-  // specs/029: an alert escalates in place, so the reason comes from the run that set its current
-  // severity (status_changed_at), or the one that opened it. Both times are a run's evaluated_at
-  // (indexed, migration 0018).
   return `(SELECT f.reason FROM ${source.findingsTable} f
             WHERE f.evaluated_at = COALESCE(${alertAlias}.status_changed_at, ${alertAlias}.detected_at)
-              AND ${equalities} LIMIT 1)`;
+              AND ${equalities}
+            ORDER BY f.status = COALESCE(${alertAlias}.current_status, ${alertAlias}.new_status) DESC
+            LIMIT 1)`;
 }

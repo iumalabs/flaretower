@@ -2,6 +2,7 @@
 // closes duplicate open alerts once, without faking acknowledgements, and running its data steps
 // again changes nothing.
 import { assertEquals } from "@std/assert";
+import { queryUnifiedAlerts } from "../../worker/modules/audit/inbox.ts";
 import { recordRun } from "../../worker/state/record-run.ts";
 import { applyMigration, createTestDb, type SqliteD1 } from "./helpers/sqlite-d1.ts";
 import { insertFindings, openAlerts, type SeedRow } from "./helpers/seed-findings.ts";
@@ -243,4 +244,81 @@ Deno.test("0019: opens the alert a run skipped while the migration was pending",
   const result = await recordRun(db.asD1(), { module: "exposure", trigger: "scheduled", ...next });
   assertEquals(result.openedAlertCount, 0);
   assertEquals(openAlerts(db, "exposure_alerts").length, 1);
+});
+
+// --- Second review of #587 -----------------------------------------------------------------------
+
+function alertRow(
+  db: SqliteD1,
+  table: string,
+  values: Record<string, string | null>,
+): void {
+  const all = { run_id: "seed", new_status: "warning", ...values };
+  const names = Object.keys(all);
+  db.sqlite.prepare(
+    `INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+  ).run(...names.map((n) => all[n as keyof typeof all]));
+}
+
+Deno.test("0019: an acknowledgement stops recovery only until the entity was safe", () => {
+  const db = createTestDb({ until: "0019" });
+  const seen = (d: number, status: SeedRow["status"]) =>
+    insertFindings(db, "exposure", "hostname", { runId: `r${d}`, evaluatedAt: at(d) }, [
+      host(status),
+    ]);
+  seen(6, "warning");
+  alertRow(db, "exposure_alerts", {
+    id: "ack",
+    hostname: "app.example.com",
+    detected_at: at(6),
+    acknowledged_at: at(5),
+  });
+  seen(4, "safe");
+  seen(3, "critical"); // a run that skipped its alert while the migration was pending
+  applyMigration(db, MIGRATION);
+  const open = openAlerts(db, "exposure_alerts");
+  assertEquals(open.map((a) => [a.current_status, a.detected_at]), [["critical", at(3)]]);
+});
+
+Deno.test("0019: stale DNS record content does not reopen a resolved alert", () => {
+  const db = createTestDb({ until: "0019" });
+  const seen = (d: number, rows: SeedRow[]) =>
+    insertFindings(db, "dns", "record", { runId: `r${d}`, evaluatedAt: at(d) }, rows);
+  seen(5, [www("warning", "A")]);
+  seen(4, [www("safe", "B")]);
+  seen(3, [www("not_evaluated", "A")]);
+  alertRow(db, "dns_alerts", {
+    id: "resolved",
+    zone_name: "example.com",
+    record_name: "www",
+    record_type: "CNAME",
+    detected_at: at(5),
+    resolved_at: at(4),
+  });
+  applyMigration(db, MIGRATION);
+  assertEquals(openAlerts(db, "dns_alerts"), []);
+});
+
+Deno.test("0019: an open alert takes the severity of the backfilled state", () => {
+  const db = createTestDb({ until: "0019" });
+  insertFindings(db, "exposure", "hostname", { runId: "r5", evaluatedAt: at(5) }, [
+    host("warning"),
+  ]);
+  insertFindings(db, "exposure", "hostname", { runId: "r2", evaluatedAt: at(2) }, [
+    host("critical"),
+  ]);
+  alertRow(db, "exposure_alerts", { id: "open", hostname: "app.example.com", detected_at: at(5) });
+  applyMigration(db, MIGRATION);
+  const [a] = openAlerts(db, "exposure_alerts");
+  assertEquals([a.id, a.current_status, a.status_changed_at], ["open", "critical", at(2)]);
+});
+
+Deno.test("0019: a recovered alert keeps the reason and time of its finding", async () => {
+  const db = createTestDb({ until: "0019" });
+  insertFindings(db, "exposure", "hostname", { runId: "r2", evaluatedAt: at(2) }, [
+    { hostname: "app.example.com", status: "critical", reason: "no Access application" },
+  ]);
+  applyMigration(db, MIGRATION);
+  const { alerts } = await queryUnifiedAlerts(db.asD1());
+  assertEquals(alerts.map((a) => [a.detectedAt, a.reason]), [[at(2), "no Access application"]]);
 });

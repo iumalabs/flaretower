@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import {
@@ -427,14 +428,16 @@ interface TokenAlertRow {
 // §5's rationale), combined only for this response.
 zeroTrustRoutes.get("/alerts", async (c) => {
   const [{ results: appRows }, { results: tokenRows }] = await Promise.all([
-    c.env.DB.prepare(
+    queryAlertRows<AppAlertRow>(
+      c.env.DB,
       `SELECT id, app_id, app_domain, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM zt_app_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<AppAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<TokenAlertRow>(
+      c.env.DB,
       `SELECT id, token_id, token_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM zt_token_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<TokenAlertRow>(),
+    ),
   ]);
 
   return c.json({

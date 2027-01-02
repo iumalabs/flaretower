@@ -11,8 +11,8 @@ Upgrades the existing Pages page in place — same `pages` nav key, no nav split
 Branch, Last build, Health), per the design's §11 mockup. Health reuses the existing
 subdomain-exposure status unchanged (no new severity tier, no second pill taxonomy). Two small,
 already-fetched fields newly captured (`production_branch`, deployment `created_on`); Production
-domain is a derived display value. No new Cloudflare API call, no new token scope — the simplest-scoped
-spec in this rollout so far.
+domain is a derived display value. No new Cloudflare API call, no new token scope — the
+simplest-scoped spec in this rollout so far.
 
 ## Technical Context
 
@@ -20,13 +20,15 @@ spec in this rollout so far.
 
 **Primary Dependencies**: None new.
 
-**Storage**: Two new nullable columns across two existing tables (`pages_subdomain_findings.
-production_branch`, `pages_deployment_findings.created_at`) — one migration. No new table.
+**Storage**: Two new nullable columns across two existing tables
+(`pages_subdomain_findings.
+production_branch`, `pages_deployment_findings.created_at`) — one
+migration. No new table.
 
-**Testing**: `deno test` for the new field capture (inventory.ts) and the production-domain-derivation
-pure function; Playwright for the rewritten page (one row per project, Production domain/Branch/Last
-build states including all "none"/"not set"/"no production deployment yet" edge cases, Health pill
-unchanged).
+**Testing**: `deno test` for the new field capture (inventory.ts) and the
+production-domain-derivation pure function; Playwright for the rewritten page (one row per project,
+Production domain/Branch/Last build states including all "none"/"not set"/"no production deployment
+yet" edge cases, Health pill unchanged).
 
 **Target Platform**: Browser SPA + existing `worker/modules/pages/*` backend module (extended).
 
@@ -44,20 +46,20 @@ backend files (`inventory.ts`, `routes.ts` — `evaluate.ts` untouched), one fro
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-| Principle | Applies? | Assessment |
-| --- | --- | --- |
-| I. Access is the only gate | N/A | No identity/auth code touched. |
-| II. Defense-in-depth JWT validation | Pass | Existing `/api/pages/*` routes, already behind `accessAuth` — unchanged. |
-| III. Single Worker, shared audit logic | Pass | Extends Module 4's existing `runPagesEvaluation`/scheduled-handler entry point in place. |
-| IV. Deno-only local toolchain | Pass | No new dependency. |
-| V. One configuration file | Pass | No new config file class. |
+| Principle                                     | Applies?                       | Assessment                                                                                                        |
+| --------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| I. Access is the only gate                    | N/A                            | No identity/auth code touched.                                                                                    |
+| II. Defense-in-depth JWT validation           | Pass                           | Existing `/api/pages/*` routes, already behind `accessAuth` — unchanged.                                          |
+| III. Single Worker, shared audit logic        | Pass                           | Extends Module 4's existing `runPagesEvaluation`/scheduled-handler entry point in place.                          |
+| IV. Deno-only local toolchain                 | Pass                           | No new dependency.                                                                                                |
+| V. One configuration file                     | Pass                           | No new config file class.                                                                                         |
 | VI. Strict TypeScript, test-first, Playwright | Pass (gate for implementation) | Production-domain-derivation is a pure function, tested first; Playwright covers the rewritten page's new states. |
-| VII. Never publicly reachable | Pass | Unaffected. |
-| VIII. Least-privilege secrets | Pass | Zero new token scope — every new field is already in data this module already fetches (research.md §1). |
-| IX. Every mutation is audited | N/A | No Cloudflare-account mutation in this feature (spec.md FR-004). |
-| X. English-only, Conventional Commits | Pass | Unaffected. |
+| VII. Never publicly reachable                 | Pass                           | Unaffected.                                                                                                       |
+| VIII. Least-privilege secrets                 | Pass                           | Zero new token scope — every new field is already in data this module already fetches (research.md §1).           |
+| IX. Every mutation is audited                 | N/A                            | No Cloudflare-account mutation in this feature (spec.md FR-004).                                                  |
+| X. English-only, Conventional Commits         | Pass                           | Unaffected.                                                                                                       |
 
 No violations requiring the Complexity Tracking table.
 

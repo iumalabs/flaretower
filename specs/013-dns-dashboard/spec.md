@@ -6,17 +6,17 @@
 
 **Status**: Draft
 
-**Input**: User description: "DNS module dashboard — replaces the existing DNS page's generic
-shared findings-table rendering with a bespoke, purpose-built records view, per the design source's
-§09 'DNS' mockup. Unlike spec 012 (Workers), this does not split or add a nav item — the DNS module
+**Input**: User description: "DNS module dashboard — replaces the existing DNS page's generic shared
+findings-table rendering with a bespoke, purpose-built records view, per the design source's §09
+'DNS' mockup. Unlike spec 012 (Workers), this does not split or add a nav item — the DNS module
 already has exactly one page, and this spec upgrades that page in place. Adds zone tabs (records
 shown one zone at a time, not all zones flattened together), a Proxy status column distinct from the
 existing Finding column, a TTL column (not currently captured), and two new Finding cases: an
 ineffective DMARC policy on a `_dmarc` TXT record, and an informational 'points at a Cloudflare
-platform domain' label. Mutating/export action buttons shown in the mockup are out of scope, matching
-spec 012's own precedent."
+platform domain' label. Mutating/export action buttons shown in the mockup are out of scope,
+matching spec 012's own precedent."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Browse one zone's records at a time (Priority: P1)
 
@@ -25,8 +25,8 @@ at a time, selected via a row of zone tabs (each showing the zone's name and rec
 of every zone's records flattened into a single continuous table.
 
 **Why this priority**: The current page flattens every zone's records together, which becomes
-unwieldy as the number of zones and records grows — this is the page's core navigational
-improvement and everything else builds on it existing.
+unwieldy as the number of zones and records grows — this is the page's core navigational improvement
+and everything else builds on it existing.
 
 **Independent Test**: Can be fully tested by connecting FlareTower to an account with multiple zones
 and confirming the page shows one zone's records at a time, switching correctly when a different
@@ -82,7 +82,8 @@ User Stories 1 and 2's structural changes.
 
 **Independent Test**: Can be tested independently by evaluating a `_dmarc` record with `p=none`
 (expect warning), one with `p=quarantine` or `p=reject` (expect no new warning from this check), and
-a zone with no `_dmarc` record at all (expect no finding fabricated for a record that doesn't exist).
+a zone with no `_dmarc` record at all (expect no finding fabricated for a record that doesn't
+exist).
 
 **Acceptance Scenarios**:
 
@@ -96,9 +97,9 @@ a zone with no `_dmarc` record at all (expect no finding fabricated for a record
 
 ### Edge Cases
 
-- What happens when a zone's record count changes between page loads (a record added/removed
-  outside FlareTower)? The zone tab's record count and the table MUST reflect the most recently
-  evaluated data — no stale count left over from a prior selection.
+- What happens when a zone's record count changes between page loads (a record added/removed outside
+  FlareTower)? The zone tab's record count and the table MUST reflect the most recently evaluated
+  data — no stale count left over from a prior selection.
 - What happens when the account has exactly one zone? A single zone tab still appears (not
   suppressed), keeping the page's layout and behavior consistent regardless of zone count.
 - What happens when a `_dmarc` record's value can't be parsed as a normal `tag=value; ...` DMARC
@@ -108,7 +109,7 @@ a zone with no `_dmarc` record at all (expect no finding fabricated for a record
   successfully? The TTL field shows an explicit "not available" state for that record only — it MUST
   NOT block the record's own Finding/Proxy status from rendering.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -127,16 +128,16 @@ a zone with no `_dmarc` record at all (expect no finding fabricated for a record
   distinct from the existing dangling/DNS-only findings, without fabricating this finding for a zone
   that has no `_dmarc` record.
 - **FR-007**: The system MUST show an informational (non-warning) label on a record whose content
-  points at a Cloudflare-hosted platform domain (e.g. a `*.pages.dev` target), distinguishing it from
-  an actual warning or critical finding.
+  points at a Cloudflare-hosted platform domain (e.g. a `*.pages.dev` target), distinguishing it
+  from an actual warning or critical finding.
 - **FR-008**: The page MUST show an account-wide summary (total zones, total records, count of
   records with a dangling-target finding) above the zone tabs.
 - **FR-009**: The page MUST show, for the currently-selected zone, a count of how many of its
   records are shown and its own per-status count summary (e.g. critical/warning counts).
 - **FR-010**: The system MUST NOT provide any control on this page that mutates Cloudflare DNS state
   or exports zone data — the page remains read-only, matching every other module.
-- **FR-011**: A zone with zero records MUST show an explicit empty state when selected, distinct from
-  a loading state.
+- **FR-011**: A zone with zero records MUST show an explicit empty state when selected, distinct
+  from a loading state.
 
 ### Key Entities
 
@@ -146,7 +147,7 @@ a zone with no `_dmarc` record at all (expect no finding fabricated for a record
 - **Account-wide DNS summary**: total zones, total records, count of records with a dangling-target
   finding.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

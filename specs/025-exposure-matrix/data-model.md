@@ -8,9 +8,9 @@ feature introduces, derived entirely from the two existing API responses.
 
 ```ts
 interface EntryPointCell {
-  status: ExposureStatus;       // worst status among this Worker's hostnames of this kind
-  present: boolean;              // false = no hostname of this kind at all ("not present" state)
-  hostnames: HostnameFinding[];  // every hostname of this kind, for the expanded ROUTES panel
+  status: ExposureStatus; // worst status among this Worker's hostnames of this kind
+  present: boolean; // false = no hostname of this kind at all ("not present" state)
+  hostnames: HostnameFinding[]; // every hostname of this kind, for the expanded ROUTES panel
 }
 
 interface WorkerMatrixRow {
@@ -46,9 +46,9 @@ interface RowAction {
 Computed per row from `WorkerMatrixRow`'s entry-point statuses (e.g. a critical `workersDev` cell
 contributes a `"Disable workers.dev"` ghost-weight visual control; any `warning` cell contributes a
 `"Review"` control) plus one real `"View in Cloudflare"` action linking to the detail endpoint's
-`cloudflareUrl` (fetched lazily alongside the ROUTES/EFFECTIVE POLICY panels on first expand, so this
-action is only present once a row has been expanded at least once — acceptable per spec.md, which
-scopes the action panel to the expanded-row state).
+`cloudflareUrl` (fetched lazily alongside the ROUTES/EFFECTIVE POLICY panels on first expand, so
+this action is only present once a row has been expanded at least once — acceptable per spec.md,
+which scopes the action panel to the expanded-row state).
 
 ## Shared component extraction (research.md §4)
 
@@ -60,8 +60,8 @@ extracted component; no behavior change there.
 
 ## Per-page integration
 
-| Page | Change |
-|---|---|
+| Page                              | Change                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/pages/ExposureInventory.tsx` | Rebuilt as the matrix: new page-specific table (research.md §3) replacing the `FindingsTable` usage; toolbar with search + severity-jump chips + existing `RescanButton`; row-expand fetches Worker Detail lazily; title changes to "Exposure matrix." File path/name unchanged — only the export's rendered structure changes. |
-| `app/pages/WorkerDetailPage.tsx` | Import `RoutePolicy` from the new shared location instead of its own private copy; no other change. |
-| `app/components/RoutePolicy.tsx` | New — extracted, shared. |
+| `app/pages/WorkerDetailPage.tsx`  | Import `RoutePolicy` from the new shared location instead of its own private copy; no other change.                                                                                                                                                                                                                             |
+| `app/components/RoutePolicy.tsx`  | New — extracted, shared.                                                                                                                                                                                                                                                                                                        |

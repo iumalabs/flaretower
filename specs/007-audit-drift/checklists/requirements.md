@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Audit & Drift
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-10
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-10 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,13 +30,10 @@
 
 ## Notes
 
-- All items pass. No [NEEDS CLARIFICATION] markers were needed — this
-  module's scope (aggregate, don't re-evaluate) follows directly from
-  the constitution's one-line description ("snapshot history, 'what
-  changed since yesterday,' scheduled scans with alerting") and from
-  the fact that Modules 1-6 already persist everything this module
-  needs to read.
-- This is the first module whose spec explicitly states it makes no
-  Cloudflare API calls and needs no new token scopes — a structural
-  difference from every prior module, called out directly in
+- All items pass. No [NEEDS CLARIFICATION] markers were needed — this module's scope (aggregate,
+  don't re-evaluate) follows directly from the constitution's one-line description ("snapshot
+  history, 'what changed since yesterday,' scheduled scans with alerting") and from the fact that
+  Modules 1-6 already persist everything this module needs to read.
+- This is the first module whose spec explicitly states it makes no Cloudflare API calls and needs
+  no new token scopes — a structural difference from every prior module, called out directly in
   Assumptions rather than left implicit.

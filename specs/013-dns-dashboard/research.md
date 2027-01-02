@@ -11,24 +11,25 @@ this page already shows.
 
 **Rationale**: No new Cloudflare API call — the data is already present in the exact response this
 module already parses, just not read yet. Persisting it (rather than a parallel live-only fetch, the
-pattern spec 012 used for last-deploy-time) keeps every field on this page sourced the same way, from
-one evaluation run, which is simpler here since there's no second unrelated API call this data would
-otherwise piggyback on.
+pattern spec 012 used for last-deploy-time) keeps every field on this page sourced the same way,
+from one evaluation run, which is simpler here since there's no second unrelated API call this data
+would otherwise piggyback on.
 
 **Alternatives considered**:
 
 - **Live-only fetch on each page load (spec 012's pattern for last-deploy-time)**: rejected — that
-  pattern exists in spec 012 because last-deploy-time came from a *second*, otherwise-unneeded API
-  call; TTL is already inside the *first* call this module makes, so persisting it alongside
+  pattern exists in spec 012 because last-deploy-time came from a _second_, otherwise-unneeded API
+  call; TTL is already inside the _first_ call this module makes, so persisting it alongside
   everything else already being persisted is simpler, not more work.
 
 ## 2. DMARC ineffective-policy detection
 
 **Decision**: A zone's `_dmarc` TXT record (matched by exact record name, e.g. `_dmarc.example.com`)
 is parsed as a `;`-delimited `tag=value` string (DMARC's own standard format, RFC 7489) looking
-specifically for a `p=` tag. `p=none` → warning ("DMARC policy provides no enforcement"). `p=quarantine`
-or `p=reject` → no warning from this check. No `_dmarc` record present in the zone at all → no
-finding fabricated (spec.md Edge Cases) — this check only evaluates a `_dmarc` record that exists.
+specifically for a `p=` tag. `p=none` → warning ("DMARC policy provides no enforcement").
+`p=quarantine` or `p=reject` → no warning from this check. No `_dmarc` record present in the zone at
+all → no finding fabricated (spec.md Edge Cases) — this check only evaluates a `_dmarc` record that
+exists.
 
 **Rationale**: Purely a string-parse of data already fetched (the record's own `content` value) — no
 new Cloudflare API call, no new token scope. `p=none` is DMARC's own defined "monitor only, take no
@@ -49,9 +50,9 @@ platform domain suffixes (`.pages.dev`, `.workers.dev`) — a match sets a prese
 `isPlatformTarget: true` flag, shown as a neutral informational label, never a warning/critical
 severity and never affecting `status`.
 
-**Rationale**: The design mockup itself tags this case "PUBLIC" in a neutral (na) tone, not a warning
-color — it's explicitly informational in the source design, matching spec.md's own framing (FR-007:
-"informational (non-warning) label"). A simple suffix match needs no new API call and no
+**Rationale**: The design mockup itself tags this case "PUBLIC" in a neutral (na) tone, not a
+warning color — it's explicitly informational in the source design, matching spec.md's own framing
+(FR-007: "informational (non-warning) label"). A simple suffix match needs no new API call and no
 cross-referencing this project's own Pages/Workers modules.
 
 **Alternatives considered**:
@@ -71,5 +72,5 @@ entity is presentational only, derived from the same `GET /api/dns/inventory` re
 `Zone`/`records` array already carries).
 
 **Rationale**: `GET /api/dns/inventory` already returns every zone with its own records grouped —
-zone-scoping the table is a pure frontend filtering change, no backend/API shape change needed beyond
-the TTL/DMARC/platform-target field additions above.
+zone-scoping the table is a pure frontend filtering change, no backend/API shape change needed
+beyond the TTL/DMARC/platform-target field additions above.

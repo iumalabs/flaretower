@@ -21,8 +21,8 @@ Look for the new suites (names indicative, see `tasks.md`):
 - overlap — two runs of one module writing concurrently leave one open alert (FR-005);
 - migration — a fixture with production-shaped duplicates: oldest open alert kept, others closed as
   `duplicate`, nothing acknowledged, re-run is a no-op (US5);
-- digest and trend — same results as the old queries on a shared fixture without data gaps
-  (FR-012), and bounded reads on one year of seeded history (SC-004/SC-005);
+- digest and trend — same results as the old queries on a shared fixture without data gaps (FR-012),
+  and bounded reads on one year of seeded history (SC-004/SC-005);
 - retention — rows older than 90 days removed in batches, alerts and state untouched (US4).
 
 ## 2. Local end to end
@@ -41,7 +41,8 @@ failed.
 Run with `cf d1 query` against the production database:
 
 - No entity has two open alerts — for each alert table:
-  `SELECT COUNT(*) FROM (SELECT 1 FROM <t> WHERE acknowledged_at IS NULL AND resolved_at IS NULL GROUP BY <alert key> HAVING COUNT(*) > 1)` → 0.
+  `SELECT COUNT(*) FROM (SELECT 1 FROM <t> WHERE acknowledged_at IS NULL AND resolved_at IS NULL GROUP BY <alert key> HAVING COUNT(*) > 1)`
+  → 0.
 - Duplicates were closed, not acknowledged:
   `SELECT closed_reason, COUNT(*) FROM dns_alerts GROUP BY 1` shows `duplicate`, and no new
   `acknowledged_at` values.

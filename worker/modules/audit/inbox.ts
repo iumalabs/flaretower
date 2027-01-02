@@ -11,6 +11,7 @@ import {
   reasonSubquery,
   type UnavailableSource,
 } from "./sources.ts";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 
 const REASON_UNAVAILABLE = "reason unavailable";
 
@@ -47,7 +48,8 @@ interface RawAlertRow {
 }
 
 async function queryOneSource(db: D1Database, source: AuditSource): Promise<UnifiedAlert[]> {
-  const { results } = await db.prepare(
+  const { results } = await queryAlertRows<RawAlertRow>(
+    db,
     `SELECT a.id, (${labelSqlExpr(source.alertLabelColumns, "a")}) AS entity_label,
             a.previous_status, a.new_status, a.current_status, a.status_changed_at,
             a.detected_at, a.acknowledged_at,
@@ -55,7 +57,7 @@ async function queryOneSource(db: D1Database, source: AuditSource): Promise<Unif
      FROM ${source.alertsTable} a
      WHERE a.acknowledged_at IS NULL AND a.resolved_at IS NULL
      ORDER BY a.detected_at DESC`,
-  ).all<RawAlertRow>();
+  );
 
   return results.map((r) => ({
     id: r.id,

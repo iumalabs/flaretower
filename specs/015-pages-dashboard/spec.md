@@ -14,14 +14,14 @@ Same 'pages' nav key, no nav split. Adds a Production domain, Branch, and Last b
 Health pill reuses the existing subdomain-exposure status semantics unchanged, folding the mockup's
 second Access-specific pill into the existing Reason text rather than inventing a new taxonomy."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - See each project's real state in one row (Priority: P1)
 
 An operator viewing the Pages page sees one row per project — its production domain, production
-branch, most recent build's status and recency, and its existing exposure health — instead of today's
-3-or-more separate rows per project (one per underlying check), which forces the operator to mentally
-reassemble what's really going on with a single project.
+branch, most recent build's status and recency, and its existing exposure health — instead of
+today's 3-or-more separate rows per project (one per underlying check), which forces the operator to
+mentally reassemble what's really going on with a single project.
 
 **Why this priority**: This is the whole point of the redesign — today's page answers "is this
 specific check safe" three times per project; an operator actually wants "is this project okay,"
@@ -48,20 +48,19 @@ values in every column.
 
 ### Edge Cases
 
-- What happens when a project has never had a production deployment? The Last build column MUST
-  show an explicit "no production deployment yet" state, distinct from both a success and a failure
+- What happens when a project has never had a production deployment? The Last build column MUST show
+  an explicit "no production deployment yet" state, distinct from both a success and a failure
   state.
-- What happens when a project has multiple active custom domains? The Production domain column
-  shows one (the first active one) — this is a display simplification, not a claim that it's the
-  project's only domain; the underlying per-domain data is unaffected and unchanged by this feature.
+- What happens when a project has multiple active custom domains? The Production domain column shows
+  one (the first active one) — this is a display simplification, not a claim that it's the project's
+  only domain; the underlying per-domain data is unaffected and unchanged by this feature.
 - What happens when a project's production branch can't be determined (API field missing or empty)?
   The Branch column MUST show an explicit "not set" state rather than a blank cell or a fabricated
   value.
-- What happens when a project's build timestamp can't be determined? The Last build column's
-  recency text MUST show an explicit "not available" state rather than a fabricated or misleading
-  time.
+- What happens when a project's build timestamp can't be determined? The Last build column's recency
+  text MUST show an explicit "not available" state rather than a fabricated or misleading time.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -87,12 +86,13 @@ values in every column.
   set"), last build status + recency (or "no production deployment yet"), exposure health status
   (unchanged from existing evaluation).
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
 - **SC-001**: An operator can assess any single project's overall state (domain, branch, build
-  health, exposure) by reading one row, without cross-referencing multiple rows for the same project.
+  health, exposure) by reading one row, without cross-referencing multiple rows for the same
+  project.
 - **SC-002**: 100% of an account's Pages projects appear in the table exactly once, with no
   duplicates and no omissions, across accounts of at least 20 projects.
 - **SC-003**: A project with a failed most-recent build is visually distinguishable from one with a
@@ -106,13 +106,13 @@ values in every column.
   performs is unchanged.
 - Production branch name and build recency are already present in the same Cloudflare API responses
   this project's Pages module already fetches (the projects list and the deployments list,
-  respectively) — a working assumption confirmed during planning research, with no new Cloudflare API
-  call expected either way.
+  respectively) — a working assumption confirmed during planning research, with no new Cloudflare
+  API call expected either way.
 - Build duration (a "41s"/"1m 12s"-style note visible in the design mockup) is deliberately out of
   scope — presentational polish that would add real parsing complexity (stage-level timing data) for
   a detail the build status + recency + exposure health already make actionable without it.
 - The mockup's second, Access-specific status pill (independent label text like "PUBLIC BY DESIGN"/
-  "NO POLICY") is not built as a second taxonomy — the information it communicates is already carried
-  by the existing Reason text this project's evaluation already produces, and duplicating it as a
-  second bespoke pill would contradict this rollout's established precedent (specs 012-014) of
+  "NO POLICY") is not built as a second taxonomy — the information it communicates is already
+  carried by the existing Reason text this project's evaluation already produces, and duplicating it
+  as a second bespoke pill would contradict this rollout's established precedent (specs 012-014) of
   reusing existing status vocabulary rather than inventing new ones per page.

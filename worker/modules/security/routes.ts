@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import {
   buildSecurityInventory,
@@ -724,34 +725,41 @@ securityRoutes.get("/alerts", async (c) => {
     { results: alwaysHttpsRows },
     { results: minTlsRows },
   ] = await Promise.all([
-    c.env.DB.prepare(
+    queryAlertRows<SslTlsAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM ssl_tls_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<SslTlsAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<DnssecAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM dnssec_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<DnssecAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<WafAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM waf_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<WafAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<RateLimitingAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM rate_limiting_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<RateLimitingAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<BotFightModeAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM bot_fight_mode_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<BotFightModeAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<AlwaysHttpsAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM always_https_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<AlwaysHttpsAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<MinTlsAlertRow>(
+      c.env.DB,
       `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM min_tls_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<MinTlsAlertRow>(),
+    ),
   ]);
 
   return c.json({

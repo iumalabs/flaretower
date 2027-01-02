@@ -389,7 +389,7 @@ documented exceptions, zero non-zero border-radius outside the one documented en
       every hostname a Worker has (`data.workers[i].hostnames`), but the page flattens that into one
       independent row per hostname (US1's requirement that sibling hostnames never merge their
       status), which discards the grouping itself. Each row's `detail` now lists that Worker's
-      *other* hostnames with their own status badge/kind/reason — real data already in the same
+      _other_ hostnames with their own status badge/kind/reason — real data already in the same
       response, not a new field or API call. A Worker with only one hostname has nothing to reveal,
       so its row legitimately gets no expand affordance (data-model.md: `detail` absent = not
       expandable).

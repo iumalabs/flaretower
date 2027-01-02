@@ -25,7 +25,8 @@ Groups), both assumed to sit under the existing token scope (research.md §6).
 
 **Testing**: `deno test` for the rule-humanizer and group-reference-count pure functions
 (exhaustively testable, Constitution Principle VI); Playwright for the page (table columns, policy
-detail selection + rule rendering + unrecognized-rule fallback, Groups panel + its own failure state).
+detail selection + rule rendering + unrecognized-rule fallback, Groups panel + its own failure
+state).
 
 **Target Platform**: Browser SPA + existing `worker/modules/zero-trust/*` backend module (extended).
 
@@ -45,20 +46,20 @@ rule-humanizer module, one frontend page rewrite (Applications half only).
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-| Principle | Applies? | Assessment |
-| --- | --- | --- |
-| I. Access is the only gate | N/A | No identity/auth code touched. |
-| II. Defense-in-depth JWT validation | Pass | Existing `/api/zero-trust/*` routes, already behind `accessAuth` — unchanged. |
-| III. Single Worker, shared audit logic | Pass | Extends Module 3's existing `runZeroTrustEvaluation`/scheduled-handler entry point in place. |
-| IV. Deno-only local toolchain | Pass | No new dependency. |
-| V. One configuration file | Pass | No new config file class. |
-| VI. Strict TypeScript, test-first, Playwright | Pass (gate for implementation) | Rule-humanizer and group-reference-count are pure functions, tested first; Playwright covers the rewritten page's new states. |
-| VII. Never publicly reachable | Pass | Unaffected. |
-| VIII. Least-privilege secrets | Pass, pending live confirmation | Two new Cloudflare API calls (Identity Providers, Groups), assumed to need no new token scope beyond the existing `Access: Apps and Policies Read` (research.md §6) — confirmed or corrected at quickstart.md, no new scope requested speculatively. |
-| IX. Every mutation is audited | N/A | No Cloudflare-account mutation in this feature (spec.md FR-006). |
-| X. English-only, Conventional Commits | Pass | Unaffected. |
+| Principle                                     | Applies?                        | Assessment                                                                                                                                                                                                                                           |
+| --------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I. Access is the only gate                    | N/A                             | No identity/auth code touched.                                                                                                                                                                                                                       |
+| II. Defense-in-depth JWT validation           | Pass                            | Existing `/api/zero-trust/*` routes, already behind `accessAuth` — unchanged.                                                                                                                                                                        |
+| III. Single Worker, shared audit logic        | Pass                            | Extends Module 3's existing `runZeroTrustEvaluation`/scheduled-handler entry point in place.                                                                                                                                                         |
+| IV. Deno-only local toolchain                 | Pass                            | No new dependency.                                                                                                                                                                                                                                   |
+| V. One configuration file                     | Pass                            | No new config file class.                                                                                                                                                                                                                            |
+| VI. Strict TypeScript, test-first, Playwright | Pass (gate for implementation)  | Rule-humanizer and group-reference-count are pure functions, tested first; Playwright covers the rewritten page's new states.                                                                                                                        |
+| VII. Never publicly reachable                 | Pass                            | Unaffected.                                                                                                                                                                                                                                          |
+| VIII. Least-privilege secrets                 | Pass, pending live confirmation | Two new Cloudflare API calls (Identity Providers, Groups), assumed to need no new token scope beyond the existing `Access: Apps and Policies Read` (research.md §6) — confirmed or corrected at quickstart.md, no new scope requested speculatively. |
+| IX. Every mutation is audited                 | N/A                             | No Cloudflare-account mutation in this feature (spec.md FR-006).                                                                                                                                                                                     |
+| X. English-only, Conventional Commits         | Pass                            | Unaffected.                                                                                                                                                                                                                                          |
 
 No violations requiring the Complexity Tracking table.
 
@@ -94,9 +95,10 @@ tests/unit/zero-trust-evaluate.test.ts         # extended
 tests/e2e/zero-trust-inventory.spec.ts         # extended
 ```
 
-**Structure Decision**: Extends Module 3's existing files in place, plus one new pure-function module
-(`rule-humanizer.ts`) kept separate since it's substantial enough (multiple rule types) to warrant
-its own file and its own focused unit tests, mirroring how `classify.ts` was split out in spec 012.
+**Structure Decision**: Extends Module 3's existing files in place, plus one new pure-function
+module (`rule-humanizer.ts`) kept separate since it's substantial enough (multiple rule types) to
+warrant its own file and its own focused unit tests, mirroring how `classify.ts` was split out in
+spec 012.
 
 ## Complexity Tracking
 

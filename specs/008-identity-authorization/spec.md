@@ -15,17 +15,17 @@ the managed Cloudflare account's state — no such action exists in the product 
 read-only today), so this feature builds the write-capable mechanism ready for the first such
 action, without inventing a user-facing scenario to exercise it prematurely."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Returning operators are recognized across visits (Priority: P1)
 
 FlareTower currently treats every authenticated request as anonymous beyond the single request —
-there is no persistent record of who has ever used the tool, when they first showed up, or when
-they were last active. This story gives FlareTower its own lightweight registry of its operators,
+there is no persistent record of who has ever used the tool, when they first showed up, or when they
+were last active. This story gives FlareTower its own lightweight registry of its operators,
 independent of whatever Cloudflare Access itself tracks.
 
 **Why this priority**: This is a hard technical prerequisite for User Story 2 (a permission level
-has to belong to *someone*) and is independently valuable on its own — an operator roster with
+has to belong to _someone_) and is independently valuable on its own — an operator roster with
 first-seen/last-active visibility is useful even before any authorization feature reads it.
 
 **Independent Test**: Authenticate as a brand-new operator (an identity that has never reached
@@ -38,8 +38,8 @@ updates rather than a duplicate record being created.
 1. **Given** an identity that has never authenticated to FlareTower before, **When** they pass the
    existing Access gate for the first time, **Then** a new operator record is created for them.
 2. **Given** an identity that has authenticated before, **When** they pass the Access gate again,
-   **Then** their existing operator record's most-recent-activity is updated and no second record
-   is created.
+   **Then** their existing operator record's most-recent-activity is updated and no second record is
+   created.
 3. **Given** an operator whose identity provider is known at authentication time, **When** their
    operator record is created or updated, **Then** that identity provider is recorded against them.
 
@@ -74,8 +74,8 @@ elevated permission level, confirm the same action succeeds.
    authenticates, **Then** they receive the elevated permission level automatically, so there is
    always at least one operator able to promote others without an out-of-band setup step.
 5. **Given** an operator with the elevated permission level, **When** they view the list of known
-   operators, **Then** they can see each operator's identity and current permission level, enough
-   to decide who to promote.
+   operators, **Then** they can see each operator's identity and current permission level, enough to
+   decide who to promote.
 
 ---
 
@@ -91,7 +91,7 @@ elevated permission level, confirm the same action succeeds.
 - The identity provider isn't available at authentication time for a given operator: their operator
   record is still created or updated, just without that detail — this is not a failure.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -139,7 +139,7 @@ elevated permission level, confirm the same action succeeds.
   permission level. Independent of Cloudflare Access group membership; Access decides who can reach
   the tool, this decides what a recognized operator may do inside it.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
@@ -157,17 +157,17 @@ elevated permission level, confirm the same action succeeds.
 ## Assumptions
 
 - **`audit_log` stays scoped to real Cloudflare-account mutations**, matching the constitution's
-  literal wording (Principle IX: "anything that changes Cloudflare account state") and the
-  precedent already set and documented across all 7 existing modules (e.g.
+  literal wording (Principle IX: "anything that changes Cloudflare account state") and the precedent
+  already set and documented across all 7 existing modules (e.g.
   `specs/001-workers-access-exposure/data-model.md`'s explicit note that alert-acknowledgment is
   FlareTower's own internal state, not a Cloudflare account mutation, and therefore intentionally
   does not write to `audit_log`). This feature does not reopen or change that precedent — it only
   builds the recording mechanism `audit_log` will need for the future, and does not retrofit it onto
   acknowledge.
-- **Two-tier permission model**: the existing `role` column already defaults new rows to
-  `'member'`, implying a minimal/elevated (`member` / `admin`) split was anticipated rather than a
-  richer role matrix. This spec adopts that two-tier model rather than inventing additional levels;
-  a richer model can be layered on later without breaking this one.
+- **Two-tier permission model**: the existing `role` column already defaults new rows to `'member'`,
+  implying a minimal/elevated (`member` / `admin`) split was anticipated rather than a richer role
+  matrix. This spec adopts that two-tier model rather than inventing additional levels; a richer
+  model can be layered on later without breaking this one.
 - **Scope of the permission check**: only in-app mutating actions (today: alert acknowledgment)
   require the elevated permission level. Read-only actions (viewing inventories, alerts, summaries,
   the changes digest) remain available to any recognized operator, consistent with how every module
@@ -184,4 +184,4 @@ elevated permission level, confirm the same action succeeds.
 - **No new Cloudflare API scopes or calls**: this feature operates entirely on FlareTower's own D1
   tables and the identity the existing Access gate already validates; it does not call the
   Cloudflare API, except optionally to enrich an operator's identity-provider detail (FR-003) via
-  Cloudflare Access's own identity-enrichment endpoint — never a Cloudflare *account* API call.
+  Cloudflare Access's own identity-enrichment endpoint — never a Cloudflare _account_ API call.

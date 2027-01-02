@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { buildDnsInventory, listDanglingInsights } from "./inventory.ts";
 import { evaluateDnsInventory, isPlatformTargetDomain } from "./evaluate.ts";
@@ -298,13 +299,14 @@ interface AlertRow {
 }
 
 dnsRoutes.get("/alerts", async (c) => {
-  const { results: rows } = await c.env.DB.prepare(
+  const { results: rows } = await queryAlertRows<AlertRow>(
+    c.env.DB,
     `SELECT id, zone_name, record_name, record_type, previous_status, new_status, current_status,
             status_changed_at, detected_at, acknowledged_at
      FROM dns_alerts
      WHERE acknowledged_at IS NULL AND resolved_at IS NULL
      ORDER BY detected_at DESC`,
-  ).all<AlertRow>();
+  );
 
   return c.json({
     alerts: rows.map((r) => ({

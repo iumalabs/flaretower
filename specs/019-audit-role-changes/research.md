@@ -27,6 +27,7 @@ real caller** — worth stating plainly rather than implying an existing call-si
 doesn't actually exist yet.
 
 **Alternatives considered**:
+
 - A dedicated `operator_role_history` table — rejected: would duplicate `audit_log`'s exact column
   shape (actor, action, before/after, timestamp) for a distinction (Cloudflare-state vs.
   FlareTower-internal-state) that the schema itself doesn't need to care about; two tables with
@@ -49,12 +50,13 @@ doesn't actually exist yet.
 **Rationale**: `db.batch()` is D1's existing mechanism, already used throughout this codebase (e.g.
 `worker/modules/dns/routes.ts`'s `runDnsEvaluation`, batching multiple `exposure_findings`/
 `dns_alerts` insert statements together) whenever multiple D1 statements must succeed or fail as a
-unit. This feature is a new *pairing* (one `UPDATE` + one audit `INSERT`) rather than an existing
+unit. This feature is a new _pairing_ (one `UPDATE` + one audit `INSERT`) rather than an existing
 pattern already applied to an audit write specifically (per §1's finding, nothing has paired a
 mutation with an audit write before) — but the underlying technique (`db.batch()` for atomicity) is
 the same one already relied on elsewhere, not a new concept introduced by this feature.
 
 **Alternatives considered**:
+
 - Two sequential `.run()` calls (`UPDATE` then `INSERT`) — rejected: not atomic; a failure between
   the two calls would leave the role changed with no record, exactly the gap this feature exists to
   close.

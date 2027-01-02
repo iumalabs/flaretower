@@ -1,6 +1,7 @@
 # Implementation Plan: Overview Dashboard Redesign
 
-**Branch**: `027-overview-dashboard-redesign` | **Date**: 2026-08-18 | **Spec**: [spec.md](./spec.md)
+**Branch**: `027-overview-dashboard-redesign` | **Date**: 2026-08-18 | **Spec**:
+[spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/027-overview-dashboard-redesign/spec.md`
 
@@ -53,7 +54,7 @@ unit test file.
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 - **Principle I/II (Access-only auth, JWT validation)**: No change — the new `GET /api/audit/trend`
   route sits behind the same JWT-validation middleware every other `/api/*` route already does; no
@@ -73,7 +74,7 @@ unit test file.
   new query reads D1 tables the existing token scope already populated; the re-scan action calls
   already-existing evaluate endpoints under their own existing scope requirements. PASS.
 - **Principle IX (every mutation audited)**: N/A for the read-side additions (header counts,
-  findings reason, trend chart) — pure reads. The account-wide re-scan performs zero *new* kinds of
+  findings reason, trend chart) — pure reads. The account-wide re-scan performs zero _new_ kinds of
   mutation (it fires six calls to endpoints that already exist and already aren't separately
   `audit_log`-recorded today, per specs/024's plan.md Principle IX note, for the same reason: these
   are FlareTower's own read-only detection runs, not Cloudflare account-state changes).
@@ -83,8 +84,8 @@ No violations. Proceeding to Phase 0.
 
 **Post-design re-check** (after research.md/data-model.md/quickstart.md): research.md §5's
 seed-plus-window-replay strategy was the key design-phase decision — re-confirmed it keeps D1 load
-in the same order of magnitude as this page's other two endpoints (17 queries each today), not a
-new order of magnitude, satisfying FR-011/SC-005 without new snapshot infrastructure. No new
+in the same order of magnitude as this page's other two endpoints (17 queries each today), not a new
+order of magnitude, satisfying FR-011/SC-005 without new snapshot infrastructure. No new
 Constitution concerns. Still PASS.
 
 ## Project Structure
@@ -140,4 +141,4 @@ pages in place rather than introducing parallel "v2" files.
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

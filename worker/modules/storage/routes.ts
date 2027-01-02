@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { buildStorageInventory } from "./inventory.ts";
 import { evaluateBuckets, evaluateD1Databases, evaluateKvNamespaces } from "./evaluate.ts";
@@ -461,18 +462,21 @@ interface D1AlertRow {
 // (data-model.md §5's rationale), combined only for this response.
 storageRoutes.get("/alerts", async (c) => {
   const [{ results: bucketRows }, { results: kvRows }, { results: d1Rows }] = await Promise.all([
-    c.env.DB.prepare(
+    queryAlertRows<BucketAlertRow>(
+      c.env.DB,
       `SELECT id, bucket_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM r2_bucket_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<BucketAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<KvAlertRow>(
+      c.env.DB,
       `SELECT id, namespace_id, title, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM kv_namespace_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<KvAlertRow>(),
-    c.env.DB.prepare(
+    ),
+    queryAlertRows<D1AlertRow>(
+      c.env.DB,
       `SELECT id, database_uuid, name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM d1_database_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-    ).all<D1AlertRow>(),
+    ),
   ]);
 
   return c.json({

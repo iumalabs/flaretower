@@ -6,17 +6,17 @@
 
 **Status**: Draft
 
-**Input**: User description: "Audit module dashboard — adds a real 'Audit log' panel to the
-existing Audit & Drift page per the design source's §14 'Audit' mockup. This is spec 018, the
-seventh and last of the 7-spec per-module dashboard rollout. Reuses
-worker/modules/workers-dashboard/audit-log.ts's fetchAccountAuditLog() completely unmodified
-(built specifically for this reuse) — no new Cloudflare API call, no new token scope. Filter
-chips limited to the 2 real values Cloudflare's Audit Logs API actually returns (dashboard/api) —
+**Input**: User description: "Audit module dashboard — adds a real 'Audit log' panel to the existing
+Audit & Drift page per the design source's §14 'Audit' mockup. This is spec 018, the seventh and
+last of the 7-spec per-module dashboard rollout. Reuses
+worker/modules/workers-dashboard/audit-log.ts's fetchAccountAuditLog() completely unmodified (built
+specifically for this reuse) — no new Cloudflare API call, no new token scope. Filter chips limited
+to the 2 real values Cloudflare's Audit Logs API actually returns (dashboard/api) —
 Wrangler/Terraform chips shown in the mockup have no real data source and are excluded. Adds a
 client-side JSONL export. The existing Unified alerts inbox / What changed / Account-wide posture
 summary sections are untouched — this spec is purely additive."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - See real account activity, not just this project's own findings (Priority: P1)
 
@@ -29,8 +29,8 @@ answers "what does FlareTower think changed," but an operator investigating an i
 actually happened in the account," which only Cloudflare's own audit trail can answer.
 
 **Independent Test**: Can be fully tested by connecting FlareTower to an account with recent
-dashboard and API activity and confirming the Audit log panel shows real entries with accurate
-time, actor, action, target, and result values.
+dashboard and API activity and confirming the Audit log panel shows real entries with accurate time,
+actor, action, target, and result values.
 
 **Acceptance Scenarios**:
 
@@ -82,23 +82,22 @@ confirming the downloaded file contains exactly the currently-visible entries an
 
 ### Edge Cases
 
-- What happens when an entry has no available "what changed" detail (e.g. a login event)? The
-  Result column shows an explicit empty/dash state, never a fabricated summary.
+- What happens when an entry has no available "what changed" detail (e.g. a login event)? The Result
+  column shows an explicit empty/dash state, never a fabricated summary.
 - What happens when the account has real activity from a source other than dashboard or API (should
-  this ever occur)? It still appears under "All sources," just not matched by either specific
-  filter — never silently dropped.
+  this ever occur)? It still appears under "All sources," just not matched by either specific filter
+  — never silently dropped.
 - What happens when the export is triggered with zero entries currently visible (e.g. an empty
   filter result)? It still produces a valid (empty) file, not an error.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
-- **FR-001**: The Audit & Drift page MUST show a panel listing real Cloudflare account activity
-  from the last 7 days: time, actor, action, target, and (when available) a summary of what
-  changed.
-- **FR-002**: The system MUST NOT fabricate a "what changed" summary when none is available from
-  the underlying activity record.
+- **FR-001**: The Audit & Drift page MUST show a panel listing real Cloudflare account activity from
+  the last 7 days: time, actor, action, target, and (when available) a summary of what changed.
+- **FR-002**: The system MUST NOT fabricate a "what changed" summary when none is available from the
+  underlying activity record.
 - **FR-003**: The panel MUST distinguish "confirmed zero activity in the window" from "activity
   could not be retrieved."
 - **FR-004**: The operator MUST be able to filter the panel to All sources, Dashboard-only, or
@@ -114,10 +113,10 @@ confirming the downloaded file contains exactly the currently-visible entries an
 
 ### Key Entities
 
-- **Account activity entry**: timestamp, actor identity, activity source (dashboard or API),
-  action description, target, and an optional summary of what changed.
+- **Account activity entry**: timestamp, actor identity, activity source (dashboard or API), action
+  description, target, and an optional summary of what changed.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
@@ -131,12 +130,12 @@ confirming the downloaded file contains exactly the currently-visible entries an
 ## Assumptions
 
 - Cloudflare's Audit Logs API distinguishes activity only by "dashboard" or "api" interface — there
-  is no way to further distinguish an API call made by Wrangler, Terraform, or any other API
-  client, so filter options are limited to what's actually derivable, not the design mockup's
-  broader (Wrangler/Terraform-inclusive) set.
-- The 7-day activity window is fixed, not operator-adjustable, for this feature — a full
-  date-range picker is a reasonable future enhancement but disproportionate to this feature's
-  primary value (having the feed at all).
+  is no way to further distinguish an API call made by Wrangler, Terraform, or any other API client,
+  so filter options are limited to what's actually derivable, not the design mockup's broader
+  (Wrangler/Terraform-inclusive) set.
+- The 7-day activity window is fixed, not operator-adjustable, for this feature — a full date-range
+  picker is a reasonable future enhancement but disproportionate to this feature's primary value
+  (having the feed at all).
 - The account-wide activity feed this feature adds is unrelated to, and does not replace, this
   project's own existing finding-status change digest ("What changed") — the two answer different
   questions ("what did Cloudflare record happening" vs. "what did FlareTower's own evaluations

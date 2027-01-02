@@ -34,10 +34,21 @@
     }
   ],
   "service_tokens": [
-    { "token_id": "...", "token_name": "...", "expires_at": null, "status": "safe", "reason": "..." }
+    {
+      "token_id": "...",
+      "token_name": "...",
+      "expires_at": null,
+      "status": "safe",
+      "reason": "..."
+    }
   ],
   "access_groups": [
-    { "group_id": "grp-1", "name": "platform", "rule_summary": "Okta group", "referenced_by_app_count": 4 }
+    {
+      "group_id": "grp-1",
+      "name": "platform",
+      "rule_summary": "Okta group",
+      "referenced_by_app_count": 4
+    }
   ]
 }
 ```

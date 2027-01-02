@@ -6,7 +6,17 @@
 
 **Status**: Draft
 
-**Input**: User description: "Findings state model (issue #585, covering #580, #581, #582, #583). Replace 'the latest run is the state' with: (1) per-entity known state (last evaluated status, last seen, stale-since when not_evaluated) maintained by the shared audit logic for interactive and scheduled runs; not_evaluated never overwrites a known status; (2) alert lifecycle: at most one open alert per entity and alert kind, opens when known status becomes warning/critical with no open alert, escalates warning→critical, resolves only on an evaluated safe, data gaps (not_evaluated, failed inventory run, missing entity) neither open nor resolve; (3) dashboards, 'what changed' digest and 14-day trend read bounded data, never a window over full history; (4) retention of findings history pruned in small batches from the scheduled handler, keeping status changes — retention period is an open question for the owner; (5) one-time data migration: backfill state from history and close existing duplicate open alerts (keep oldest) without faking acknowledgements."
+**Input**: User description: "Findings state model (issue #585, covering #580, #581, #582, #583).
+Replace 'the latest run is the state' with: (1) per-entity known state (last evaluated status, last
+seen, stale-since when not_evaluated) maintained by the shared audit logic for interactive and
+scheduled runs; not_evaluated never overwrites a known status; (2) alert lifecycle: at most one open
+alert per entity and alert kind, opens when known status becomes warning/critical with no open
+alert, escalates warning→critical, resolves only on an evaluated safe, data gaps (not_evaluated,
+failed inventory run, missing entity) neither open nor resolve; (3) dashboards, 'what changed'
+digest and 14-day trend read bounded data, never a window over full history; (4) retention of
+findings history pruned in small batches from the scheduled handler, keeping status changes —
+retention period is an open question for the owner; (5) one-time data migration: backfill state from
+history and close existing duplicate open alerts (keep oldest) without faking acknowledgements."
 
 ## Background
 
@@ -21,13 +31,13 @@ production on 2027-01-02:
   still warning or critical. This happened at 2027-01-01 21:00 UTC in every module, and before that
   at 2026-10-20 05:00 UTC (#580).
 - **A data gap reopens an alert that is still open.** An entity that goes
-  `warning → not_evaluated → warning` gets a second alert while the first is still open. `dns_alerts`
-  holds 307 open alerts for 13 records, 275 of them of this kind. Across all modules about 710 alerts
-  are open for well under 200 entities (#581).
+  `warning → not_evaluated → warning` gets a second alert while the first is still open.
+  `dns_alerts` holds 307 open alerts for 13 records, 275 of them of this kind. Across all modules
+  about 710 alerts are open for well under 200 entities (#581).
 - **Cost grows with history.** The "what changed" digest and the 14-day trend compute each entity's
-  latest state by reading a table's whole history: up to 1.5 million rows and 4.4 s per query, 34 such
-  queries per digest request (#582). The history itself is never pruned: about 1.1 million finding
-  rows and 530 MB, growing by about 13,000 rows a day (#583).
+  latest state by reading a table's whole history: up to 1.5 million rows and 4.4 s per query, 34
+  such queries per digest request (#582). The history itself is never pruned: about 1.1 million
+  finding rows and 530 MB, growing by about 13,000 rows a day (#583).
 
 This feature makes "what FlareTower currently knows about each entity" and "which alerts are open"
 explicit, so that neither depends on whether the last run succeeded or on how long the history is.
@@ -39,7 +49,7 @@ explicit, so that neither depends on whether the last run succeeded or on how lo
 - Q: How long is finding history kept? → A: 90 days of every run; older history, status changes
   included, is removed (#583).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - One alert per real problem (Priority: P1)
 
@@ -52,15 +62,15 @@ in between.
 200 real problems, operators cannot tell new problems from noise, and counts on the Overview are
 inflated several times over. Fixing this alone makes the alerting usable again.
 
-**Independent Test**: Feed one module the status sequences below through both the interactive and the
-scheduled path and check the alerts table after each run; then check the inbox count against the
+**Independent Test**: Feed one module the status sequences below through both the interactive and
+the scheduled path and check the alerts table after each run; then check the inbox count against the
 number of distinct entities with a problem.
 
 **Acceptance Scenarios**:
 
-1. **Given** an entity with an open warning alert, **When** a run evaluates it as `not_evaluated` and
-   the following run as `warning` again, **Then** no new alert is opened and the original alert stays
-   open with its original detection time.
+1. **Given** an entity with an open warning alert, **When** a run evaluates it as `not_evaluated`
+   and the following run as `warning` again, **Then** no new alert is opened and the original alert
+   stays open with its original detection time.
 2. **Given** an entity with an open warning alert, **When** a run evaluates it as `critical`,
    **Then** the alert escalates to critical (the inbox shows critical, and when it became critical)
    and there is still exactly one open alert for that entity.
@@ -108,16 +118,16 @@ stale during the gap.
 
 ### User Story 3 - Audit views stay fast however long FlareTower has been running (Priority: P2)
 
-An operator opens the Overview (with its 14-day trend) and the Audit & Drift "what changed" feed. They
-load in about the same time on the first day of a deployment and after years of hourly runs, and
-they never slow down or block the hourly audits.
+An operator opens the Overview (with its 14-day trend) and the Audit & Drift "what changed" feed.
+They load in about the same time on the first day of a deployment and after years of hourly runs,
+and they never slow down or block the hourly audits.
 
 **Why this priority**: Today's views work but are slow (several seconds per query) and compete with
 the hourly audits for the same database, which is how the overload in #546 began. It gets worse
 every day, but it does not produce wrong results, so it follows the two correctness stories.
 
-**Independent Test**: Seed one year of hourly history for every module and compare the work done
-by the digest, the trend and each module dashboard with the same requests on one day of history.
+**Independent Test**: Seed one year of hourly history for every module and compare the work done by
+the digest, the trend and each module dashboard with the same requests on one day of history.
 
 **Acceptance Scenarios**:
 
@@ -148,11 +158,12 @@ the same runs, and the digest and trend for windows inside the retention period 
 **Acceptance Scenarios**:
 
 1. **Given** finding history older than the retention period, **When** scheduled runs execute,
-   **Then** that history is removed over one or more runs in batches small enough that every audit of
-   the same run still completes.
+   **Then** that history is removed over one or more runs in batches small enough that every audit
+   of the same run still completes.
 2. **Given** history inside the retention period, **When** pruning runs, **Then** nothing inside the
    period is removed.
-3. **Given** any alert or operator audit-log entry, **When** pruning runs, **Then** it is not removed.
+3. **Given** any alert or operator audit-log entry, **When** pruning runs, **Then** it is not
+   removed.
 4. **Given** pruning fails in one run, **When** the same scheduled run continues, **Then** the
    audits themselves are not affected and the failure is reported to error monitoring.
 
@@ -167,8 +178,8 @@ real numbers from the first page load, without an operator acknowledging hundred
 **Why this priority**: Without it the benefit of Stories 1 and 2 only shows for new alerts, and the
 existing ~500 duplicates stay in the inbox until someone clears them manually.
 
-**Independent Test**: Load a copy of the production shape of data (duplicates from both causes, acknowledged and
-resolved alerts mixed in), run the migration, and check the results below.
+**Independent Test**: Load a copy of the production shape of data (duplicates from both causes,
+acknowledged and resolved alerts mixed in), run the migration, and check the results below.
 
 **Acceptance Scenarios**:
 
@@ -199,10 +210,10 @@ resolved alerts mixed in), run the migration, and check the results below.
   if they ran one after the other; no entity ends with two open alerts.
 - The clock of a run is older than an entity's last known evaluation (out-of-order completion). The
   older result does not overwrite the newer known state.
-- A module with zero entities (an account with no R2 buckets) completes successfully and is shown
-  as empty, not as stale.
+- A module with zero entities (an account with no R2 buckets) completes successfully and is shown as
+  empty, not as stale.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -248,8 +259,8 @@ resolved alerts mixed in), run the migration, and check the results below.
 
 **Retention**
 
-- **FR-014**: The system MUST remove finding history older than the retention period of
-  90 days (every run inside the period is kept; nothing older is kept, status changes included)
+- **FR-014**: The system MUST remove finding history older than the retention period of 90 days
+  (every run inside the period is kept; nothing older is kept, status changes included)
   automatically from the scheduled handler.
 - **FR-015**: Removal MUST run in bounded batches per scheduled run so that the audits of the same
   run always complete, and a removal failure MUST NOT fail the audits; it MUST be reported to error
@@ -262,8 +273,8 @@ resolved alerts mixed in), run the migration, and check the results below.
 
 - **FR-018**: The first deployment MUST derive every entity's known state from the existing history,
   applying FR-001 and FR-002.
-- **FR-019**: The first deployment MUST close duplicate open alerts so that FR-005 holds, keeping the
-  oldest open alert per entity and kind; closed duplicates MUST be distinguishable from operator
+- **FR-019**: The first deployment MUST close duplicate open alerts so that FR-005 holds, keeping
+  the oldest open alert per entity and kind; closed duplicates MUST be distinguishable from operator
   acknowledgements and automatic resolutions.
 - **FR-020**: The migration MUST be safe to run more than once and MUST NOT write to the operator
   audit log as if an operator had acted (no Cloudflare state is mutated, so Principle IX does not
@@ -277,8 +288,9 @@ resolved alerts mixed in), run the migration, and check the results below.
 ### Key Entities
 
 - **Entity known state**: one per audited entity per module and kind. Identity as today's finding
-  identity (e.g. hostname, zone + record name + type + content, application id). Holds last evaluated
-  status, last evaluated time, last seen time, stale-since time, and whether the entity is gone.
+  identity (e.g. hostname, zone + record name + type + content, application id). Holds last
+  evaluated status, last evaluated time, last seen time, stale-since time, and whether the entity is
+  gone.
 - **Finding (history)**: one row per entity per run, as today. Used for the digest, the trend and
   drill-down history inside the retention period.
 - **Alert**: one per problem episode of an entity. Holds the status it opened with, its current
@@ -286,7 +298,7 @@ resolved alerts mixed in), run the migration, and check the results below.
   closed (resolved safe, entity gone, closed as duplicate).
 - **Run**: one per module evaluation, with trigger, time and whether it completed, as today.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
@@ -300,8 +312,9 @@ resolved alerts mixed in), run the migration, and check the results below.
   over the next 14 days.
 - **SC-004**: The Overview and the "what changed" feed load in under 2 seconds for the default
   window, and take the same time on one year of seeded history as on one day.
-- **SC-005**: No single read made by the digest, the trend or a dashboard examines more than 10 times
-  the number of entities in the module (today: up to 1.5 million rows for about 200 DNS records).
+- **SC-005**: No single read made by the digest, the trend or a dashboard examines more than 10
+  times the number of entities in the module (today: up to 1.5 million rows for about 200 DNS
+  records).
 - **SC-006**: Database size stops growing once history reaches the retention period, give or take
   the growth in the number of entities.
 - **SC-007**: Every hourly scheduled audit keeps completing in every module (24 runs a day) while

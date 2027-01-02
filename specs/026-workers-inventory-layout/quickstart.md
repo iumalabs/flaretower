@@ -15,8 +15,8 @@ Manual validation once implemented — run `deno task dev`, log in via Access, o
 
 1. Confirm the header shows a subtitle ("{N} deployed · {N} routes · {N} environments") and a
    one-line description under the title.
-2. Type part of a Worker's name into the search box. Confirm the table narrows to matches, no reload.
-   Clear it — confirm the full list returns.
+2. Type part of a Worker's name into the search box. Confirm the table narrows to matches, no
+   reload. Clear it — confirm the full list returns.
 3. Select "Production" from the environment filter. Confirm only production Workers remain visible.
    Combine with a search term — confirm both apply together. Reset to "All."
 4. Click the header's recent-activity control. Confirm the page brings the existing Recent changes

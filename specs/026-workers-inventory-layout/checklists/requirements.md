@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Workers Inventory Layout
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-18
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-18 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -35,7 +34,7 @@
   "ENV: ALL" filter) had reasonable, low-risk defaults grounded in data this app already has —
   documented as Assumptions rather than left open.
 - Verified two of GitHub issue #420's four claims do not hold up against the current codebase before
-  drafting: the "Recent changes" panel is already required by specs/012's own FR-008 (not unspecced),
-  and its header already has no `textTransform: uppercase` applied (not incorrectly all-caps) —
-  explicitly called out in FR-009 and Assumptions so neither gets "fixed" again later.
+  drafting: the "Recent changes" panel is already required by specs/012's own FR-008 (not
+  unspecced), and its header already has no `textTransform: uppercase` applied (not incorrectly
+  all-caps) — explicitly called out in FR-009 and Assumptions so neither gets "fixed" again later.
 - All items pass; ready for `/speckit-plan`.

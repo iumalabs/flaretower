@@ -6,17 +6,16 @@
 
 ## Summary
 
-All six `POST /<module>/evaluate` endpoints already exist and need no change (research.md §1) —
-this is a pure frontend feature. A new `useRescan(endpoint, onSuccess)` hook
-(`app/lib/use-rescan.ts`) owns the trigger/pending/error state machine, and a small presentational
-`RescanButton` component (`app/components/RescanButton.tsx`) renders it consistently. Every one of
-the six module pages gets one in its header, which — because the header already renders
-unconditionally once data loads, even when `run_id` is `null` — covers both "re-scan with existing
-results" (US1) and "trigger the first-ever scan" (US2) simultaneously on four of the six pages.
-Security Posture and Zero Trust each have a separate early-return render branch for the
-never-evaluated case that bypasses the normal header entirely, so those two get a second
-`RescanButton` instance in that branch, replacing the raw `<code>POST .../evaluate</code>`
-instruction text there.
+All six `POST /<module>/evaluate` endpoints already exist and need no change (research.md §1) — this
+is a pure frontend feature. A new `useRescan(endpoint, onSuccess)` hook (`app/lib/use-rescan.ts`)
+owns the trigger/pending/error state machine, and a small presentational `RescanButton` component
+(`app/components/RescanButton.tsx`) renders it consistently. Every one of the six module pages gets
+one in its header, which — because the header already renders unconditionally once data loads, even
+when `run_id` is `null` — covers both "re-scan with existing results" (US1) and "trigger the
+first-ever scan" (US2) simultaneously on four of the six pages. Security Posture and Zero Trust each
+have a separate early-return render branch for the never-evaluated case that bypasses the normal
+header entirely, so those two get a second `RescanButton` instance in that branch, replacing the raw
+`<code>POST .../evaluate</code>` instruction text there.
 
 ## Technical Context
 
@@ -49,17 +48,17 @@ app's own D1 tables.
 
 _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-- **Principle I/II (Access-only auth, JWT validation)**: No change — reuses six already-gated
-  routes as-is, no new route, no new auth logic. PASS.
+- **Principle I/II (Access-only auth, JWT validation)**: No change — reuses six already-gated routes
+  as-is, no new route, no new auth logic. PASS.
 - **Principle III (single Worker, shared audit logic)**: No change — `useRescan` calls
   `POST .../evaluate`, which already runs the exact same `runEvaluation(env, "interactive")` path
   the scheduled handler calls with `"scheduled"` (unchanged). This feature adds no new evaluation
   logic anywhere, just a UI path to the existing interactive trigger. PASS.
 - **Principle IV/V (Deno-only, one config file)**: No new tooling/dependency/config file. PASS.
-- **Principle VI (strict TypeScript, test-first, Playwright)**: `useRescan`/`RescanButton` are
-  small enough that their behavior is fully exercised through each page's own Playwright coverage
-  (research.md §5) rather than needing an isolated unit test harness for a hook with no logic
-  beyond fetch/state — consistent with this codebase's existing convention of not unit-testing
+- **Principle VI (strict TypeScript, test-first, Playwright)**: `useRescan`/`RescanButton` are small
+  enough that their behavior is fully exercised through each page's own Playwright coverage
+  (research.md §5) rather than needing an isolated unit test harness for a hook with no logic beyond
+  fetch/state — consistent with this codebase's existing convention of not unit-testing
   presentational-only React components. PASS.
 - **Principle VII (never publicly reachable)**: Unaffected. PASS.
 - **Principle VIII (least-privilege secrets)**: No new secret, no new scope — the six endpoints
@@ -74,8 +73,8 @@ No violations. Proceeding to Phase 0.
 
 **Post-design re-check** (after research.md/data-model.md/quickstart.md): research.md §3's finding
 that four of six pages need only a single header integration (not a separate empty-state one)
-simplified the design relative to the original per-page assumption in spec.md's grounding notes.
-No new violations. Still PASS.
+simplified the design relative to the original per-page assumption in spec.md's grounding notes. No
+new violations. Still PASS.
 
 ## Project Structure
 

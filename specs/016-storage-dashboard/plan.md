@@ -34,23 +34,23 @@ frontend/backend projects)
 
 **Performance Goals**: N/A — read-only dashboard, no new performance-sensitive path
 
-**Constraints**: No new Cloudflare API token scope; Workers' 6-concurrent-connection outbound
-fetch limit (existing `mapWithConcurrency` caps already in place, one new D1 detail fetch per
-database added to the same concurrency-capped path)
+**Constraints**: No new Cloudflare API token scope; Workers' 6-concurrent-connection outbound fetch
+limit (existing `mapWithConcurrency` caps already in place, one new D1 detail fetch per database
+added to the same concurrency-capped path)
 
 **Scale/Scope**: Single feature — 3 existing grouped tables, up to 4 new columns total (Bound to ×3
 groups, Custom domain, Tables, Size)
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-- **Principle I/II (Access-only auth, JWT validation)**: No change — this feature adds no new
-  route, reuses the existing `/api/storage/*` routes already behind the same JWT middleware. PASS.
+- **Principle I/II (Access-only auth, JWT validation)**: No change — this feature adds no new route,
+  reuses the existing `/api/storage/*` routes already behind the same JWT middleware. PASS.
 - **Principle III (single Worker, shared audit logic)**: The Worker-bindings scan and D1 detail
   fetch are added to `worker/modules/storage/inventory.ts`, invoked identically by
-  `runStorageEvaluation()` for both the interactive `POST /evaluate` and the scheduled handler —
-  no divergent path. PASS.
+  `runStorageEvaluation()` for both the interactive `POST /evaluate` and the scheduled handler — no
+  divergent path. PASS.
 - **Principle IV/V (Deno-only, one config file)**: No new tooling, no new config file. PASS.
 - **Principle VI (strict TypeScript, test-first, Playwright)**: Unit tests for the reworked
   binding-reference structure and the new D1 detail fetch land before/alongside the implementation;
@@ -110,4 +110,4 @@ plus their tests — no new top-level directories.
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

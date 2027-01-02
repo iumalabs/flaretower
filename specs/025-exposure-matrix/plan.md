@@ -13,26 +13,26 @@ just-shipped `GET /api/workers/:worker_name/detail` (specs/023, reused lazily fo
 ROUTES/EFFECTIVE POLICY panels). A new page-specific table replaces `FindingsTable` on this one page
 only, because `FindingsTable` hardcodes its status column leftmost while the design anchors status
 rightmost (research.md §3) — reused as-is: `ExposureStatusBadge`, `EmptyState`, `LoadingSkeleton`,
-`useRescan`/`RescanButton` (specs/024), `AlertBanner`. Row-detail action controls are visual only
-in this feature (user-confirmed scope boundary, spec.md Assumptions) except "View in Cloudflare,"
-which reuses the Worker Detail endpoint's existing `cloudflareUrl`.
+`useRescan`/`RescanButton` (specs/024), `AlertBanner`. Row-detail action controls are visual only in
+this feature (user-confirmed scope boundary, spec.md Assumptions) except "View in Cloudflare," which
+reuses the Worker Detail endpoint's existing `cloudflareUrl`.
 
 ## Technical Context
 
 **Language/Version**: TypeScript (strict), Deno 2.9+
 
-**Primary Dependencies**: React — no new dependency. Extracts (does not add) a shared
-`RoutePolicy` component from `WorkerDetailPage.tsx` (research.md §4).
+**Primary Dependencies**: React — no new dependency. Extracts (does not add) a shared `RoutePolicy`
+component from `WorkerDetailPage.tsx` (research.md §4).
 
 **Storage**: N/A — no schema change, no new persisted state; reuses two already-existing, unchanged
 API responses (research.md §1-§2).
 
-**Testing**: Playwright — extends `tests/e2e/exposure-inventory.spec.ts` (research.md §9) with matrix
-structure, row-expand, jump-to-row, and search scenarios; existing specs/024 re-scan scenarios in
-that file continue to apply unchanged.
+**Testing**: Playwright — extends `tests/e2e/exposure-inventory.spec.ts` (research.md §9) with
+matrix structure, row-expand, jump-to-row, and search scenarios; existing specs/024 re-scan
+scenarios in that file continue to apply unchanged.
 
-**Target Platform**: Browser (React SPA) — no Worker-side change beyond none (both consumed endpoints
-are already deployed and unchanged).
+**Target Platform**: Browser (React SPA) — no Worker-side change beyond none (both consumed
+endpoints are already deployed and unchanged).
 
 **Performance Goals**: N/A beyond spec.md SC-002/SC-003 (qualitative, "under 10 seconds"/"under 5
 seconds" of interaction).
@@ -48,26 +48,26 @@ import (`WorkerDetailPage.tsx`), 1 extended e2e spec file.
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-- **Principle I/II (Access-only auth, JWT validation)**: No change — no new route, no new auth logic,
-  reuses two already-gated endpoints as-is. PASS.
+- **Principle I/II (Access-only auth, JWT validation)**: No change — no new route, no new auth
+  logic, reuses two already-gated endpoints as-is. PASS.
 - **Principle III (single Worker, shared audit logic)**: No change — this feature adds no new
   evaluation logic anywhere; both endpoints it calls already run through the existing shared
   `runEvaluation`/`buildWorkerDetail` paths, untouched. PASS.
 - **Principle IV/V (Deno-only, one config file)**: No new tooling/dependency/config file. PASS.
-- **Principle VI (strict TypeScript, test-first, Playwright)**: New page-specific table component and
-  extracted `RoutePolicy` are exercised through this page's own Playwright coverage (research.md §9),
-  consistent with this codebase's existing convention (specs/024 precedent) of not unit-testing
+- **Principle VI (strict TypeScript, test-first, Playwright)**: New page-specific table component
+  and extracted `RoutePolicy` are exercised through this page's own Playwright coverage (research.md
+  §9), consistent with this codebase's existing convention (specs/024 precedent) of not unit-testing
   presentational React components in isolation. PASS.
 - **Principle VII (never publicly reachable)**: Unaffected. PASS.
 - **Principle VIII (least-privilege secrets)**: No new secret, no new scope — reuses existing
   `CF_API_TOKEN` usage inside `buildWorkerDetail`, already read-only. PASS.
 - **Principle IX (every mutation audited)**: N/A — this feature performs zero Cloudflare-mutating
-  actions. The row-detail action controls are explicitly visual-only in this feature (user-confirmed,
-  spec.md Assumptions); "View in Cloudflare" is an outbound link, not a mutation, so nothing here
-  writes to `audit_log`. Any future feature that wires a real mutation to these controls will need
-  its own Constitution Check against this principle at that time.
+  actions. The row-detail action controls are explicitly visual-only in this feature
+  (user-confirmed, spec.md Assumptions); "View in Cloudflare" is an outbound link, not a mutation,
+  so nothing here writes to `audit_log`. Any future feature that wires a real mutation to these
+  controls will need its own Constitution Check against this principle at that time.
 - **Principle X (English-only, Conventional Commits)**: PASS by convention.
 
 No violations. Proceeding to Phase 0.
@@ -125,4 +125,4 @@ existing, already-shared-in-spirit logic, not new logic).
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

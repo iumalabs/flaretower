@@ -6,8 +6,7 @@ One new endpoint under `/api/workers/*`, gated by the same cross-cutting Access 
 every other route. Like `GET /api/workers/dashboard` (spec 012), this is a live read composed from
 already-persisted findings plus one fresh Cloudflare Audit Logs API call — no `POST /evaluate`
 companion, nothing new is evaluated or persisted by this endpoint itself (the one schema change,
-`covering_app_ids`, is written by the *existing* `POST /api/exposure/evaluate` — see
-data-model.md).
+`covering_app_ids`, is written by the _existing_ `POST /api/exposure/evaluate` — see data-model.md).
 
 ## `GET /api/workers/:worker_name/detail`
 
@@ -72,10 +71,10 @@ distinction `GET /api/exposure/inventory` already requires its own caller to mak
 instead of any Worker's. `[]` with no corresponding `unavailable` entry means genuinely no recent
 changes (FR-006).
 
-**`unavailable`**: array of `{ "source": "policy" | "recent_changes", "error": string }`.
-`"policy"` covers the `zt_app_findings` join failing or returning nothing for the run (routes still
-render with their own `reason` text, just every `policy` field falls back to `null`). `"recent_changes"`
-covers the Cloudflare Audit Logs API call failing (mirrors `GET /api/workers/dashboard`'s existing
+**`unavailable`**: array of `{ "source": "policy" | "recent_changes", "error": string }`. `"policy"`
+covers the `zt_app_findings` join failing or returning nothing for the run (routes still render with
+their own `reason` text, just every `policy` field falls back to `null`). `"recent_changes"` covers
+the Cloudflare Audit Logs API call failing (mirrors `GET /api/workers/dashboard`'s existing
 `audit_log` source and `GET /api/audit/log`'s own `unavailable: true` flag). Both are additive — a
 failure in one never blocks the other section from rendering.
 

@@ -414,3 +414,26 @@ Deno.test("review: counts report what was written, not what was attempted", asyn
   const resolved = await run(db, "exposure", "hostname", 2, [host("safe")]);
   assertEquals(resolved.resolvedAlertCount, 0);
 });
+
+Deno.test("review 2: the previous DNS status comes from evaluations, not sightings", async () => {
+  const db = createTestDb();
+  await run(db, "dns", "record", 1, [rec("A", "warning")]);
+  await run(db, "dns", "record", 2, [rec("B", "safe")]);
+  assertEquals(openAlerts(db, "dns_alerts").length, 0);
+  await run(db, "dns", "record", 3, [rec("A", "not_evaluated")]);
+  await run(db, "dns", "record", 4, [rec("A", "critical")]);
+  assertEquals(openAlerts(db, "dns_alerts").map((a) => a.current_status), ["critical"]);
+});
+
+Deno.test("review 2: an evaluation that commits after a newer data gap still counts", async () => {
+  const db = createTestDb();
+  await run(db, "exposure", "hostname", 1, [host("safe")]);
+  await run(db, "exposure", "hostname", 3, [host("not_evaluated")]);
+  await run(db, "exposure", "hostname", 2, [host("critical")]);
+  const [s] = state(db, "exposure/hostname");
+  assertEquals(
+    [s.last_status, s.last_evaluated_at, s.last_seen_at, s.stale_since],
+    ["critical", hour(2), hour(3), hour(3)],
+  );
+  assertEquals(openAlerts(db, "exposure_alerts").length, 1);
+});

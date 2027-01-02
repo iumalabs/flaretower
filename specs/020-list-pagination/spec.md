@@ -6,25 +6,35 @@
 
 **Status**: Draft
 
-**Input**: User description: "Add pagination to long list/table pages across FlareTower. Currently no page has pagination: the Audit log fetches a single Cloudflare Audit Logs API page (per_page=100, no cursor follow-up) and silently drops anything beyond 100 events in the 7-day window with no UI indication; DNS, Workers, Storage (R2/KV/D1), Security, Zero Trust, and Pages dashboards all render their full D1 result set in one unbounded table with no page controls, "load more", or limit/offset. Need real pagination (or equivalent, e.g. cursor-following for the Audit log's Cloudflare API source) so large accounts don't get silently truncated data or unusably long single-page tables. Note: specs/016-storage-dashboard deliberately chose NOT to paginate Cloudflare's KV key-listing API for cost reasons (hundreds of paginated calls) — that non-goal should stay as-is; this feature is about pagination of already-fetched/stored findings data, not about fetching more from Cloudflare's KV API."
+**Input**: User description: "Add pagination to long list/table pages across FlareTower. Currently
+no page has pagination: the Audit log fetches a single Cloudflare Audit Logs API page (per_page=100,
+no cursor follow-up) and silently drops anything beyond 100 events in the 7-day window with no UI
+indication; DNS, Workers, Storage (R2/KV/D1), Security, Zero Trust, and Pages dashboards all render
+their full D1 result set in one unbounded table with no page controls, "load more", or limit/offset.
+Need real pagination (or equivalent, e.g. cursor-following for the Audit log's Cloudflare API
+source) so large accounts don't get silently truncated data or unusably long single-page tables.
+Note: specs/016-storage-dashboard deliberately chose NOT to paginate Cloudflare's KV key-listing API
+for cost reasons (hundreds of paginated calls) — that non-goal should stay as-is; this feature is
+about pagination of already-fetched/stored findings data, not about fetching more from Cloudflare's
+KV API."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Audit log shows every event in the window, never a silent subset (Priority: P1)
 
-An operator investigating "what changed in our Cloudflare account recently" opens the Audit log
-page for an account with more account activity than fits in one Cloudflare API page. Today, the
-page silently shows only the first ~100 events with no indication that more exist — an operator
-could conclude "nothing else happened" when in fact dozens of changes are simply not shown. This
-is a security-relevant blind spot: the Audit log is the tool an operator reaches for after
-something goes wrong.
+An operator investigating "what changed in our Cloudflare account recently" opens the Audit log page
+for an account with more account activity than fits in one Cloudflare API page. Today, the page
+silently shows only the first ~100 events with no indication that more exist — an operator could
+conclude "nothing else happened" when in fact dozens of changes are simply not shown. This is a
+security-relevant blind spot: the Audit log is the tool an operator reaches for after something goes
+wrong.
 
-**Why this priority**: Silent data loss on a security/audit surface is a correctness bug, not a
-UX inconvenience — it's the single highest-severity gap this feature closes.
+**Why this priority**: Silent data loss on a security/audit surface is a correctness bug, not a UX
+inconvenience — it's the single highest-severity gap this feature closes.
 
 **Independent Test**: Can be fully tested by pointing the Audit log at an account/window with more
-than 100 events and confirming every event in the window is reachable (directly or by paging),
-with the total count always visible.
+than 100 events and confirming every event in the window is reachable (directly or by paging), with
+the total count always visible.
 
 **Acceptance Scenarios**:
 
@@ -43,23 +53,23 @@ with the total count always visible.
 ### User Story 2 - Long module dashboard tables stay usable at any account size (Priority: P2)
 
 An operator with a large Cloudflare account (hundreds of DNS records, dozens of Workers, many R2
-buckets/KV namespaces/D1 databases, many zones, many Access applications, many Pages projects)
-opens any of the six module dashboards. Today each renders every row in one unbroken table —
-usable at small scale, but an unusably long single page at large scale (excessive scrolling, no
-sense of how much data exists).
+buckets/KV namespaces/D1 databases, many zones, many Access applications, many Pages projects) opens
+any of the six module dashboards. Today each renders every row in one unbroken table — usable at
+small scale, but an unusably long single page at large scale (excessive scrolling, no sense of how
+much data exists).
 
 **Why this priority**: This is the broader usability problem named in the request, affecting six
 existing pages, but — unlike User Story 1 — it's a degraded experience, not silently wrong data.
 
-**Independent Test**: Can be fully tested by loading each of the six module dashboards with a
-result set large enough to exceed one page and confirming the table paginates instead of rendering
-every row at once.
+**Independent Test**: Can be fully tested by loading each of the six module dashboards with a result
+set large enough to exceed one page and confirming the table paginates instead of rendering every
+row at once.
 
 **Acceptance Scenarios**:
 
-1. **Given** a module dashboard (DNS, Workers, Storage, Security, Zero Trust, or Pages) whose
-   result set exceeds one page, **When** an operator opens that page, **Then** only one page of
-   rows renders at a time, with a way to reach the rest.
+1. **Given** a module dashboard (DNS, Workers, Storage, Security, Zero Trust, or Pages) whose result
+   set exceeds one page, **When** an operator opens that page, **Then** only one page of rows
+   renders at a time, with a way to reach the rest.
 2. **Given** a module dashboard whose result set fits on one page, **When** an operator opens that
    page, **Then** it behaves exactly as it does today — no pagination controls appear for a small
    result set.
@@ -101,8 +111,8 @@ consulting any other page or data source.
   while an operator is on a page beyond the new result set's page count? The view MUST recover to a
   valid page rather than showing a blank or errored page.
 - What happens when an operator has an existing sort or filter active and moves between pages? Sort
-  and filter MUST continue to apply across the entire result set, not reset or apply only within
-  the currently-loaded page (Story 2, Scenario 3).
+  and filter MUST continue to apply across the entire result set, not reset or apply only within the
+  currently-loaded page (Story 2, Scenario 3).
 - What happens to existing keyboard operability and row-expansion behavior (added for accessibility
   per the shared `FindingsTable` component) once pagination is introduced? Both MUST continue to
   work unchanged on every page.
@@ -112,7 +122,7 @@ consulting any other page or data source.
   and the UI MUST clearly show that the result was capped rather than presenting it as complete
   (FR-012).
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -137,19 +147,18 @@ consulting any other page or data source.
 - **FR-008**: If the underlying result set changes size (e.g. a new evaluation run) such that an
   operator's current page no longer exists, the view MUST recover to a valid page rather than
   showing a blank, out-of-range, or errored state.
-- **FR-009**: Pagination of module dashboard result sets MUST cover only data already
-  fetched/stored by FlareTower (D1-persisted findings); it MUST NOT change what is fetched from
-  Cloudflare's own APIs. In particular, the Storage dashboard's existing decision not to
-  paginate Cloudflare's KV key-listing API (specs/016-storage-dashboard) is unaffected by this
-  feature and remains out of scope.
-- **FR-010**: Module dashboard tables MUST paginate server-side: each request for a page of
-  results MUST return only that page's rows plus the total result count, not the entire result
-  set. The full result set MUST NOT be transferred to the browser in one response once it exceeds
-  one page.
-- **FR-011**: The Audit log MUST retrieve events beyond Cloudflare's single-page limit by having
-  the backend follow Cloudflare's own pagination cursor itself, up to a defined safe cap, and
-  return the combined result as one response — an operator MUST NOT need to take a manual action
-  (e.g. "load more") to see events within the cap.
+- **FR-009**: Pagination of module dashboard result sets MUST cover only data already fetched/stored
+  by FlareTower (D1-persisted findings); it MUST NOT change what is fetched from Cloudflare's own
+  APIs. In particular, the Storage dashboard's existing decision not to paginate Cloudflare's KV
+  key-listing API (specs/016-storage-dashboard) is unaffected by this feature and remains out of
+  scope.
+- **FR-010**: Module dashboard tables MUST paginate server-side: each request for a page of results
+  MUST return only that page's rows plus the total result count, not the entire result set. The full
+  result set MUST NOT be transferred to the browser in one response once it exceeds one page.
+- **FR-011**: The Audit log MUST retrieve events beyond Cloudflare's single-page limit by having the
+  backend follow Cloudflare's own pagination cursor itself, up to a defined safe cap, and return the
+  combined result as one response — an operator MUST NOT need to take a manual action (e.g. "load
+  more") to see events within the cap.
 - **FR-012**: If the Audit log's true event count for the selected window exceeds the backend's
   defined safe fetch cap, the system MUST clearly indicate that the shown result is capped (not
   silently present a partial set as if it were complete) — consistent with this project's existing
@@ -165,20 +174,20 @@ number/cursor and page size — around two already-existing kinds of data:
   display; it does not change what a finding row contains.
 - **Audit log entry**: an existing Cloudflare account-activity event as already returned by the
   Cloudflare Audit Logs API integration built in specs/012-workers-dashboard and reused by
-  specs/018-audit-dashboard. Pagination changes how many of these are retrieved and when, not
-  their shape.
+  specs/018-audit-dashboard. Pagination changes how many of these are retrieved and when, not their
+  shape.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
 - **SC-001**: An operator viewing the Audit log for a window with more than 100 events can reach
-  100% of those events up to the backend's defined safe fetch cap — none are permanently hidden by
-  a single-API-page limit, and if the true count exceeds the cap, the operator is clearly told so
+  100% of those events up to the backend's defined safe fetch cap — none are permanently hidden by a
+  single-API-page limit, and if the true count exceeds the cap, the operator is clearly told so
   rather than being shown a partial result as if it were complete.
 - **SC-002**: Every module dashboard table remains fully usable (renders in a bounded amount of
-  time, does not require excessive scrolling to reach the end of the visible page) regardless of
-  how large the underlying account's result set is.
+  time, does not require excessive scrolling to reach the end of the visible page) regardless of how
+  large the underlying account's result set is.
 - **SC-003**: On every paginated table, an operator can state the total number of results and their
   current position without consulting any source outside that page.
 - **SC-004**: Existing table behavior (sorting, keyboard operability, row expansion, empty states)
@@ -187,20 +196,20 @@ number/cursor and page size — around two already-existing kinds of data:
 
 ## Assumptions
 
-- Module dashboard tables paginate server-side (FR-010): each page request returns only that
-  page's rows plus the total count, rather than the browser continuing to receive the full result
-  set and slicing it locally.
+- Module dashboard tables paginate server-side (FR-010): each page request returns only that page's
+  rows plus the total count, rather than the browser continuing to receive the full result set and
+  slicing it locally.
 - The Audit log's backend follows Cloudflare's own pagination cursor itself, up to a defined safe
   cap, and returns one combined response (FR-011) rather than requiring an operator-driven "load
   more" action; exceeding that cap is surfaced explicitly, never silently (FR-012).
-- A single default page size is used across all six module dashboard tables; operators do not need
-  a per-page-size control for this feature to deliver its value. (If real usage later shows a
-  strong need to customize page size, that is follow-up scope, not part of this feature.)
+- A single default page size is used across all six module dashboard tables; operators do not need a
+  per-page-size control for this feature to deliver its value. (If real usage later shows a strong
+  need to customize page size, that is follow-up scope, not part of this feature.)
 - The Audit log's existing filters (source: dashboard/api) and JSONL export continue to operate
   exactly as they do today; this feature changes how many events are reachable and how, not the
   existing filter/export behavior.
-- "Long page" for the six module dashboards means the number of rows already persisted in D1 for
-  the latest evaluation run — this feature does not change evaluation frequency, what gets
-  evaluated, or the underlying data collected by each module.
+- "Long page" for the six module dashboards means the number of rows already persisted in D1 for the
+  latest evaluation run — this feature does not change evaluation frequency, what gets evaluated, or
+  the underlying data collected by each module.
 - No new user-facing role/permission is introduced — pagination controls are available to any
   operator who could already view the page today.

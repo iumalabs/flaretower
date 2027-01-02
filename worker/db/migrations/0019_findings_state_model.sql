@@ -1467,451 +1467,1186 @@ WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS N
       AND (e.last_status IS NOT 'safe' OR e.stale_since IS NOT NULL)
   );
 
--- Step 7: open the alert a problem should have (data) --------------------------------------------
+-- Step 7: alerts match the backfilled state (data) ----------------------------------------------
 -- The Worker can be deployed minutes before this migration; its runs then record findings but skip
--- alerts (worker/state/record-run.ts). An alert key whose known status is warning or critical gets
--- an alert unless it has an open one, or its newest alert was acknowledged (FR-009). Idempotent:
--- once opened, the open alert stops a second one.
+-- alerts (worker/state/record-run.ts). For each alert key, its status is the worst known status of
+-- its entities evaluated by the latest run that evaluated any of them (as transitions.ts does):
+--  a) an open alert takes that status when it is a problem of another severity;
+--  b) a problem without an open alert gets one, unless its newest alert was acknowledged and no
+--     entity of the key was evaluated safe after the acknowledgement (FR-009). The new alert is
+--     dated by the change into that status, so its reason and detection time are the real ones.
+-- Idempotent: after (a) the severities agree, after (b) the open alert stops a second one.
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'exposure/hostname' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE exposure_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND exposure_alerts.hostname = json_extract(r.identity_json, '$.hostname')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'exposure/hostname' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND exposure_alerts.hostname = json_extract(r.identity_json, '$.hostname')
+  )
+WHERE exposure_alerts.acknowledged_at IS NULL AND exposure_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND exposure_alerts.hostname = json_extract(r.identity_json, '$.hostname') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT exposure_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'exposure/hostname' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO exposure_alerts
   (id, hostname, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.hostname'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'exposure/hostname' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM exposure_alerts a WHERE a.hostname = json_extract(r.identity_json, '$.hostname') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM exposure_alerts a
-    WHERE a.hostname = json_extract(r.identity_json, '$.hostname') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM exposure_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM exposure_alerts n
+      WHERE n.hostname = json_extract(r.identity_json, '$.hostname') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'exposure/hostname' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'dns/record' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE dns_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND dns_alerts.zone_name = json_extract(r.identity_json, '$.zone_name') AND dns_alerts.record_name = json_extract(r.identity_json, '$.record_name') AND dns_alerts.record_type = json_extract(r.identity_json, '$.record_type')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'dns/record' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND dns_alerts.zone_name = json_extract(r.identity_json, '$.zone_name') AND dns_alerts.record_name = json_extract(r.identity_json, '$.record_name') AND dns_alerts.record_type = json_extract(r.identity_json, '$.record_type')
+  )
+WHERE dns_alerts.acknowledged_at IS NULL AND dns_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND dns_alerts.zone_name = json_extract(r.identity_json, '$.zone_name') AND dns_alerts.record_name = json_extract(r.identity_json, '$.record_name') AND dns_alerts.record_type = json_extract(r.identity_json, '$.record_type') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT dns_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'dns/record' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO dns_alerts
   (id, zone_name, record_name, record_type, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_name'), json_extract(r.identity_json, '$.record_name'), json_extract(r.identity_json, '$.record_type'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'dns/record' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM dns_alerts a WHERE a.zone_name = json_extract(r.identity_json, '$.zone_name') AND a.record_name = json_extract(r.identity_json, '$.record_name') AND a.record_type = json_extract(r.identity_json, '$.record_type') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM dns_alerts a
-    WHERE a.zone_name = json_extract(r.identity_json, '$.zone_name') AND a.record_name = json_extract(r.identity_json, '$.record_name') AND a.record_type = json_extract(r.identity_json, '$.record_type') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM dns_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM dns_alerts n
+      WHERE n.zone_name = json_extract(r.identity_json, '$.zone_name') AND n.record_name = json_extract(r.identity_json, '$.record_name') AND n.record_type = json_extract(r.identity_json, '$.record_type') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'dns/record' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'zero-trust/application' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE zt_app_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND zt_app_alerts.app_id = json_extract(r.identity_json, '$.app_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'zero-trust/application' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND zt_app_alerts.app_id = json_extract(r.identity_json, '$.app_id')
+  )
+WHERE zt_app_alerts.acknowledged_at IS NULL AND zt_app_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND zt_app_alerts.app_id = json_extract(r.identity_json, '$.app_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT zt_app_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'zero-trust/application' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO zt_app_alerts
   (id, app_id, app_domain, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.app_id'), json_extract(r.identity_json, '$.app_domain'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'zero-trust/application' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM zt_app_alerts a WHERE a.app_id = json_extract(r.identity_json, '$.app_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM zt_app_alerts a
-    WHERE a.app_id = json_extract(r.identity_json, '$.app_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM zt_app_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM zt_app_alerts n
+      WHERE n.app_id = json_extract(r.identity_json, '$.app_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'zero-trust/application' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'zero-trust/service_token' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE zt_token_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND zt_token_alerts.token_id = json_extract(r.identity_json, '$.token_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'zero-trust/service_token' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND zt_token_alerts.token_id = json_extract(r.identity_json, '$.token_id')
+  )
+WHERE zt_token_alerts.acknowledged_at IS NULL AND zt_token_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND zt_token_alerts.token_id = json_extract(r.identity_json, '$.token_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT zt_token_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'zero-trust/service_token' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO zt_token_alerts
   (id, token_id, token_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.token_id'), json_extract(r.identity_json, '$.token_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'zero-trust/service_token' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM zt_token_alerts a WHERE a.token_id = json_extract(r.identity_json, '$.token_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM zt_token_alerts a
-    WHERE a.token_id = json_extract(r.identity_json, '$.token_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM zt_token_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM zt_token_alerts n
+      WHERE n.token_id = json_extract(r.identity_json, '$.token_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'zero-trust/service_token' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'pages/domain' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE pages_domain_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND pages_domain_alerts.project_name = json_extract(r.identity_json, '$.project_name') AND pages_domain_alerts.domain_name = json_extract(r.identity_json, '$.domain_name')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/domain' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND pages_domain_alerts.project_name = json_extract(r.identity_json, '$.project_name') AND pages_domain_alerts.domain_name = json_extract(r.identity_json, '$.domain_name')
+  )
+WHERE pages_domain_alerts.acknowledged_at IS NULL AND pages_domain_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND pages_domain_alerts.project_name = json_extract(r.identity_json, '$.project_name') AND pages_domain_alerts.domain_name = json_extract(r.identity_json, '$.domain_name') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT pages_domain_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'pages/domain' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO pages_domain_alerts
   (id, project_name, domain_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.domain_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/domain' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM pages_domain_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.domain_name = json_extract(r.identity_json, '$.domain_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM pages_domain_alerts a
-    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.domain_name = json_extract(r.identity_json, '$.domain_name') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM pages_domain_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM pages_domain_alerts n
+      WHERE n.project_name = json_extract(r.identity_json, '$.project_name') AND n.domain_name = json_extract(r.identity_json, '$.domain_name') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'pages/domain' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'pages/subdomain' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE pages_subdomain_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND pages_subdomain_alerts.project_name = json_extract(r.identity_json, '$.project_name')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/subdomain' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND pages_subdomain_alerts.project_name = json_extract(r.identity_json, '$.project_name')
+  )
+WHERE pages_subdomain_alerts.acknowledged_at IS NULL AND pages_subdomain_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND pages_subdomain_alerts.project_name = json_extract(r.identity_json, '$.project_name') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT pages_subdomain_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'pages/subdomain' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO pages_subdomain_alerts
   (id, project_name, subdomain, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.subdomain'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/subdomain' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM pages_subdomain_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM pages_subdomain_alerts a
-    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM pages_subdomain_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM pages_subdomain_alerts n
+      WHERE n.project_name = json_extract(r.identity_json, '$.project_name') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'pages/subdomain' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'pages/deployment' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE pages_deployment_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND pages_deployment_alerts.project_name = json_extract(r.identity_json, '$.project_name')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/deployment' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND pages_deployment_alerts.project_name = json_extract(r.identity_json, '$.project_name')
+  )
+WHERE pages_deployment_alerts.acknowledged_at IS NULL AND pages_deployment_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND pages_deployment_alerts.project_name = json_extract(r.identity_json, '$.project_name') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT pages_deployment_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'pages/deployment' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO pages_deployment_alerts
   (id, project_name, deployment_id, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.project_name'), json_extract(r.identity_json, '$.deployment_id'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'pages/deployment' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM pages_deployment_alerts a WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM pages_deployment_alerts a
-    WHERE a.project_name = json_extract(r.identity_json, '$.project_name') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM pages_deployment_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM pages_deployment_alerts n
+      WHERE n.project_name = json_extract(r.identity_json, '$.project_name') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'pages/deployment' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'storage/r2_bucket' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE r2_bucket_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND r2_bucket_alerts.bucket_name = json_extract(r.identity_json, '$.bucket_name')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/r2_bucket' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND r2_bucket_alerts.bucket_name = json_extract(r.identity_json, '$.bucket_name')
+  )
+WHERE r2_bucket_alerts.acknowledged_at IS NULL AND r2_bucket_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND r2_bucket_alerts.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT r2_bucket_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'storage/r2_bucket' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO r2_bucket_alerts
   (id, bucket_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.bucket_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/r2_bucket' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM r2_bucket_alerts a WHERE a.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM r2_bucket_alerts a
-    WHERE a.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM r2_bucket_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM r2_bucket_alerts n
+      WHERE n.bucket_name = json_extract(r.identity_json, '$.bucket_name') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'storage/r2_bucket' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'storage/kv_namespace' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE kv_namespace_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND kv_namespace_alerts.namespace_id = json_extract(r.identity_json, '$.namespace_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/kv_namespace' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND kv_namespace_alerts.namespace_id = json_extract(r.identity_json, '$.namespace_id')
+  )
+WHERE kv_namespace_alerts.acknowledged_at IS NULL AND kv_namespace_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND kv_namespace_alerts.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT kv_namespace_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'storage/kv_namespace' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO kv_namespace_alerts
   (id, namespace_id, title, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.namespace_id'), json_extract(r.identity_json, '$.title'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/kv_namespace' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM kv_namespace_alerts a WHERE a.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM kv_namespace_alerts a
-    WHERE a.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM kv_namespace_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM kv_namespace_alerts n
+      WHERE n.namespace_id = json_extract(r.identity_json, '$.namespace_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'storage/kv_namespace' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'storage/d1_database' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE d1_database_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND d1_database_alerts.database_uuid = json_extract(r.identity_json, '$.database_uuid')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/d1_database' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND d1_database_alerts.database_uuid = json_extract(r.identity_json, '$.database_uuid')
+  )
+WHERE d1_database_alerts.acknowledged_at IS NULL AND d1_database_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND d1_database_alerts.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT d1_database_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'storage/d1_database' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO d1_database_alerts
   (id, database_uuid, name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.database_uuid'), json_extract(r.identity_json, '$.name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'storage/d1_database' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM d1_database_alerts a WHERE a.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM d1_database_alerts a
-    WHERE a.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM d1_database_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM d1_database_alerts n
+      WHERE n.database_uuid = json_extract(r.identity_json, '$.database_uuid') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'storage/d1_database' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/ssl_tls' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE ssl_tls_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND ssl_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/ssl_tls' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND ssl_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE ssl_tls_alerts.acknowledged_at IS NULL AND ssl_tls_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND ssl_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT ssl_tls_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/ssl_tls' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO ssl_tls_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/ssl_tls' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM ssl_tls_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM ssl_tls_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM ssl_tls_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM ssl_tls_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/ssl_tls' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/dnssec' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE dnssec_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND dnssec_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/dnssec' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND dnssec_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE dnssec_alerts.acknowledged_at IS NULL AND dnssec_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND dnssec_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT dnssec_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/dnssec' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO dnssec_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/dnssec' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM dnssec_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM dnssec_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM dnssec_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM dnssec_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/dnssec' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/waf' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE waf_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND waf_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/waf' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND waf_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE waf_alerts.acknowledged_at IS NULL AND waf_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND waf_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT waf_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/waf' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO waf_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/waf' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM waf_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM waf_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM waf_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM waf_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/waf' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/rate_limiting' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE rate_limiting_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND rate_limiting_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/rate_limiting' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND rate_limiting_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE rate_limiting_alerts.acknowledged_at IS NULL AND rate_limiting_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND rate_limiting_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT rate_limiting_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/rate_limiting' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO rate_limiting_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/rate_limiting' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM rate_limiting_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM rate_limiting_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM rate_limiting_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM rate_limiting_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/rate_limiting' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/bot_fight_mode' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE bot_fight_mode_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND bot_fight_mode_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/bot_fight_mode' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND bot_fight_mode_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE bot_fight_mode_alerts.acknowledged_at IS NULL AND bot_fight_mode_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND bot_fight_mode_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT bot_fight_mode_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/bot_fight_mode' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO bot_fight_mode_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/bot_fight_mode' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM bot_fight_mode_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM bot_fight_mode_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM bot_fight_mode_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM bot_fight_mode_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/bot_fight_mode' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/always_https' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE always_https_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND always_https_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/always_https' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND always_https_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE always_https_alerts.acknowledged_at IS NULL AND always_https_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND always_https_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT always_https_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/always_https' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO always_https_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/always_https' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM always_https_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM always_https_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM always_https_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM always_https_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/always_https' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 
 WITH evaluated AS (
-  SELECT alert_key, identity_json, last_status, last_seen_at,
-    MAX(last_seen_at) OVER (PARTITION BY alert_key) AS key_seen
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
   FROM entity_state
   WHERE source = 'security/min_tls' AND gone_at IS NULL AND last_status IS NOT NULL
 ), ranked AS (
-  SELECT identity_json, last_status,
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
     ROW_NUMBER() OVER (
       PARTITION BY alert_key
       ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
     ) AS rn
-  FROM evaluated WHERE last_seen_at = key_seen
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
+)
+UPDATE min_tls_alerts SET
+  current_status = (
+    SELECT r.last_status FROM ranked r WHERE r.rn = 1 AND min_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  ),
+  status_changed_at = (
+    SELECT COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/min_tls' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  ) FROM ranked r WHERE r.rn = 1 AND min_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id')
+  )
+WHERE min_tls_alerts.acknowledged_at IS NULL AND min_tls_alerts.resolved_at IS NULL AND EXISTS (
+  SELECT 1 FROM ranked r
+  WHERE r.rn = 1 AND min_tls_alerts.zone_id = json_extract(r.identity_json, '$.zone_id') AND r.last_status IN ('warning', 'critical')
+    AND r.last_status IS NOT min_tls_alerts.current_status
+);
+WITH evaluated AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    MAX(last_evaluated_at) OVER (PARTITION BY alert_key) AS key_evaluated
+  FROM entity_state
+  WHERE source = 'security/min_tls' AND gone_at IS NULL AND last_status IS NOT NULL
+), ranked AS (
+  SELECT entity_key, alert_key, identity_json, last_status, last_evaluated_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY alert_key
+      ORDER BY CASE last_status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC
+    ) AS rn
+  FROM evaluated WHERE last_evaluated_at = key_evaluated
 )
 INSERT INTO min_tls_alerts
   (id, zone_id, zone_name, previous_status, new_status, current_status, run_id, detected_at)
 SELECT lower(hex(randomblob(16))), json_extract(r.identity_json, '$.zone_id'), json_extract(r.identity_json, '$.zone_name'),
-  NULL, r.last_status, r.last_status, 'migration-0019', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  NULL, r.last_status, r.last_status, 'migration-0019', COALESCE(
+    (SELECT MAX(sc.changed_at) FROM status_changes sc
+     WHERE sc.source = 'security/min_tls' AND sc.entity_key = r.entity_key AND sc.to_status = r.last_status),
+    r.last_evaluated_at
+  )
 FROM ranked r
 WHERE r.rn = 1 AND r.last_status IN ('warning', 'critical')
   AND NOT EXISTS (SELECT 1 FROM min_tls_alerts a WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.acknowledged_at IS NULL AND a.resolved_at IS NULL)
-  AND (
-    SELECT a.acknowledged_at FROM min_tls_alerts a
-    WHERE a.zone_id = json_extract(r.identity_json, '$.zone_id') AND a.closed_reason IS NOT 'duplicate'
-    ORDER BY a.detected_at DESC, a.id DESC LIMIT 1
-  ) IS NULL;
+  AND NOT EXISTS (
+    SELECT 1 FROM min_tls_alerts a
+    WHERE a.id = (
+      SELECT n.id FROM min_tls_alerts n
+      WHERE n.zone_id = json_extract(r.identity_json, '$.zone_id') AND n.closed_reason IS NOT 'duplicate'
+      ORDER BY n.detected_at DESC, n.id DESC LIMIT 1
+    )
+      AND a.acknowledged_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM status_changes sc JOIN entity_state e
+          ON e.source = sc.source AND e.entity_key = sc.entity_key
+        WHERE sc.source = 'security/min_tls' AND e.alert_key = r.alert_key
+          AND sc.to_status = 'safe' AND sc.changed_at > a.acknowledged_at
+      )
+  );
 

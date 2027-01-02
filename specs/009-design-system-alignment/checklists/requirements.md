@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Design System & App Shell Alignment
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-12
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-12 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,11 +30,9 @@
 
 ## Notes
 
-- The light-theme question raised during research (docs/design.zip documents
-  a full light-theme token remap) was resolved as an Assumption rather than
-  a [NEEDS CLARIFICATION] marker: dark remains the only supported theme for
-  this feature (FR-020), with the light-theme remap explicitly deferred to
-  a future feature rather than decided one way or the other now. This has a
-  reasonable, low-risk default (don't build a theme toggle without an
-  explicit ask) and does not block planning.
+- The light-theme question raised during research (docs/design.zip documents a full light-theme
+  token remap) was resolved as an Assumption rather than a [NEEDS CLARIFICATION] marker: dark
+  remains the only supported theme for this feature (FR-020), with the light-theme remap explicitly
+  deferred to a future feature rather than decided one way or the other now. This has a reasonable,
+  low-risk default (don't build a theme toggle without an explicit ask) and does not block planning.
 - All items pass on first draft; no spec revision iterations were needed.

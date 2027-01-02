@@ -2,22 +2,21 @@
 
 **Feature**: [spec.md](../spec.md) | **Date**: 2026-08-14
 
-All routes below are **existing** endpoints, extended in place — no new routes.
-Implementation status: ✅ Workers, ✅ DNS. Security/Zero Trust/Pages below are still the
-Phase 0 design (to be reconfirmed against each page's actual wiring per research.md §2's
-"confirm before assuming" note, same as DNS's contract turned out to need correcting).
+All routes below are **existing** endpoints, extended in place — no new routes. Implementation
+status: ✅ Workers, ✅ DNS. Security/Zero Trust/Pages below are still the Phase 0 design (to be
+reconfirmed against each page's actual wiring per research.md §2's "confirm before assuming" note,
+same as DNS's contract turned out to need correcting).
 
 ## `GET /api/workers/dashboard` — flat, account-wide pagination ✅ implemented
 
-**New query parameters**: `page` (default 1), `page_size` (default 50, max 200), `sort_key`
-(one of `worker`/`env`/`routes`/`requests`/`errors`/`cpu`/`last-deploy`, default `worker`),
-`sort_dir` (`asc`|`desc`, default `asc`). Invalid values → 400 with a message naming the offending
-param.
+**New query parameters**: `page` (default 1), `page_size` (default 50, max 200), `sort_key` (one of
+`worker`/`env`/`routes`/`requests`/`errors`/`cpu`/`last-deploy`, default `worker`), `sort_dir`
+(`asc`|`desc`, default `asc`). Invalid values → 400 with a message naming the offending param.
 
 **Response**: `workers` now holds only the requested page's rows; a sibling
-`workers_pagination: PaginationEnvelope` field is added. Sorting/pagination happens in-memory in
-the route handler (`paginateWorkers()`), not via D1 — this route's row set is already fully
-live-fetched from Cloudflare on every call (no D1-backed findings table to push a LIMIT into).
+`workers_pagination: PaginationEnvelope` field is added. Sorting/pagination happens in-memory in the
+route handler (`paginateWorkers()`), not via D1 — this route's row set is already fully live-fetched
+from Cloudflare on every call (no D1-backed findings table to push a LIMIT into).
 
 ## `GET /api/dns/inventory` — per-zone scoping, restructured response ✅ implemented
 
@@ -28,8 +27,10 @@ correction); adding it changed the response shape, not just added a pagination s
 
 ```json
 {
-  "run_id": "...", "evaluated_at": "...",
-  "total_records": 42, "total_dangling": 3,
+  "run_id": "...",
+  "evaluated_at": "...",
+  "total_records": 42,
+  "total_dangling": 3,
   "zone_summaries": [{ "zone_name": "example.com", "record_count": 40 }, "...every zone..."],
   "selected_zone": "example.com",
   "critical_finding": { "record_name": "...", "reason": "..." },
@@ -56,13 +57,12 @@ collection; `buckets_pagination`/`kv_namespaces_pagination`/`d1_databases_pagina
 
 ## `GET /api/audit/log` — cursor-followed, capped, no pagination params
 
-**No new query parameters** — this endpoint already covers a fixed 7-day window (spec 018) and
-Story 1 requires it show every event in that window up to the cap, not page through it.
+**No new query parameters** — this endpoint already covers a fixed 7-day window (spec 018) and Story
+1 requires it show every event in that window up to the cap, not page through it.
 
 **Response**: adds `total: number` (== `entries.length`, the count actually returned) and
-`truncated: boolean` (true when `AUDIT_LOG_FETCH_CAP` was hit). `entries` itself is unchanged
-shape, now potentially containing up to `AUDIT_LOG_FETCH_CAP` items instead of a bare single-page
-~100.
+`truncated: boolean` (true when `AUDIT_LOG_FETCH_CAP` was hit). `entries` itself is unchanged shape,
+now potentially containing up to `AUDIT_LOG_FETCH_CAP` items instead of a bare single-page ~100.
 
 ```json
 {

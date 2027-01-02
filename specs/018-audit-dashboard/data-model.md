@@ -1,6 +1,7 @@
 # Phase 1 Data Model: Audit Dashboard
 
-**Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13 | **Research**: [research.md](./research.md)
+**Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13 | **Research**:
+[research.md](./research.md)
 
 ## No new D1 tables or columns
 
@@ -9,8 +10,8 @@ This feature is entirely live-fetched (research.md §3/§6) — no migration is 
 ## In-memory types
 
 No new types are needed in `worker/modules/workers-dashboard/types.ts` — this feature reuses
-`RecentChangeEntry` (`{ occurredAt, actor, actorSource, action, target, resultSummary }`) exactly
-as already defined there.
+`RecentChangeEntry` (`{ occurredAt, actor, actorSource, action, target, resultSummary }`) exactly as
+already defined there.
 
 ## Response shape (`GET /api/audit/log`, new endpoint)
 
@@ -33,8 +34,8 @@ as already defined there.
 ```
 
 `unavailable: true` (with `entries: []`) means the Cloudflare Audit Logs API call itself failed —
-distinct from `entries: []` with `unavailable: false`, which means the call succeeded and
-confirmed zero activity in the window (spec.md FR-003).
+distinct from `entries: []` with `unavailable: false`, which means the call succeeded and confirmed
+zero activity in the window (spec.md FR-003).
 
 ## Frontend-only state (no new backend shape)
 

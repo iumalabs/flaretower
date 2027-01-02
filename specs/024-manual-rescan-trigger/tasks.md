@@ -10,11 +10,11 @@ description: "Task list for Manual Re-scan Trigger"
 
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, quickstart.md
 
-**Tests**: Playwright e2e coverage is explicitly called for by plan.md (Testing section, research.md §5)
-and the project's Definition of Done — included below, extending each page's existing spec file.
+**Tests**: Playwright e2e coverage is explicitly called for by plan.md (Testing section, research.md
+§5) and the project's Definition of Done — included below, extending each page's existing spec file.
 
-**Organization**: Tasks are grouped by user story. No backend work exists (research.md §1 — zero
-API change); this is a pure frontend feature.
+**Organization**: Tasks are grouped by user story. No backend work exists (research.md §1 — zero API
+change); this is a pure frontend feature.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -30,8 +30,8 @@ Existing single-Worker + React SPA structure (see plan.md Project Structure) —
 
 ## Phase 1: Setup
 
-No project initialization needed — existing Deno/React project, no new dependency or config
-(plan.md Technical Context). Nothing to do in this phase.
+No project initialization needed — existing Deno/React project, no new dependency or config (plan.md
+Technical Context). Nothing to do in this phase.
 
 ---
 
@@ -43,25 +43,27 @@ is possible on any page.
 
 **⚠️ CRITICAL**: No per-page integration (Phase 3+) can begin until this phase is complete.
 
-- [X] T001 [P] Implement `useRescan(endpoint, onSuccess)` hook in `app/lib/use-rescan.ts` per
-  data-model.md's state machine: `trigger()` sets `pending: true, error: null`; POST to `endpoint`
-  resolving 2xx calls `onSuccess()` then `pending: false`; POST rejecting or resolving non-2xx sets
-  `error: "Re-scan failed: <message>"` and `pending: false` without calling `onSuccess()` (FR-005).
-- [X] T002 [P] Implement `RescanButton` presentational component in `app/components/RescanButton.tsx`
-  per data-model.md: props `{ pending, error, onClick }`; renders a button labeled "Re-scan" that
-  swaps to "Scanning…" and becomes `disabled` while `pending` (FR-004); renders an inline error line
-  below the button using `var(--status-critical-fg)` when `error` is set.
-- [X] T003 [P] In `app/pages/ExposureInventory.tsx`, extract the existing `useEffect`'s
-  `fetchInventory().then(setData).catch(...)` call into a named, re-invokable function (e.g.
-  `refetch`) called both from the `useEffect` (mount) and available for reuse — mechanical
-  refactor, no behavior change (research.md §4).
-- [X] T004 [P] In `app/pages/DnsInventory.tsx`, same extraction as T003 for its inventory fetch
-  function (mind its `[selectedZone, page, sortKey, sortDir]` effect deps — the extracted function
-  must close over the same values the effect already depends on).
-- [X] T005 [P] In `app/pages/PagesInventory.tsx`, same extraction as T003.
-- [X] T006 [P] In `app/pages/StorageInventory.tsx`, same extraction as T003.
-- [X] T007 [P] In `app/pages/SecurityPostureInventory.tsx`, same extraction as T003.
-- [X] T008 [P] In `app/pages/ZeroTrustInventory.tsx`, same extraction as T003.
+- [x] T001 [P] Implement `useRescan(endpoint, onSuccess)` hook in `app/lib/use-rescan.ts` per
+      data-model.md's state machine: `trigger()` sets `pending: true, error: null`; POST to
+      `endpoint` resolving 2xx calls `onSuccess()` then `pending: false`; POST rejecting or
+      resolving non-2xx sets `error: "Re-scan failed: <message>"` and `pending: false` without
+      calling `onSuccess()` (FR-005).
+- [x] T002 [P] Implement `RescanButton` presentational component in
+      `app/components/RescanButton.tsx` per data-model.md: props `{ pending, error, onClick }`;
+      renders a button labeled "Re-scan" that swaps to "Scanning…" and becomes `disabled` while
+      `pending` (FR-004); renders an inline error line below the button using
+      `var(--status-critical-fg)` when `error` is set.
+- [x] T003 [P] In `app/pages/ExposureInventory.tsx`, extract the existing `useEffect`'s
+      `fetchInventory().then(setData).catch(...)` call into a named, re-invokable function (e.g.
+      `refetch`) called both from the `useEffect` (mount) and available for reuse — mechanical
+      refactor, no behavior change (research.md §4).
+- [x] T004 [P] In `app/pages/DnsInventory.tsx`, same extraction as T003 for its inventory fetch
+      function (mind its `[selectedZone, page, sortKey, sortDir]` effect deps — the extracted
+      function must close over the same values the effect already depends on).
+- [x] T005 [P] In `app/pages/PagesInventory.tsx`, same extraction as T003.
+- [x] T006 [P] In `app/pages/StorageInventory.tsx`, same extraction as T003.
+- [x] T007 [P] In `app/pages/SecurityPostureInventory.tsx`, same extraction as T003.
+- [x] T008 [P] In `app/pages/ZeroTrustInventory.tsx`, same extraction as T003.
 
 **Checkpoint**: Hook, component, and every page's refetch function are ready — user story
 integration (Phase 3+) can now proceed, one page at a time or in parallel.
@@ -79,33 +81,34 @@ away or manually reloading (per quickstart.md Scenario 1).
 
 ### Implementation for User Story 1
 
-- [X] T009 [P] [US1] In `app/pages/ExposureInventory.tsx`, call
-  `useRescan("/api/exposure/evaluate", refetch)` (T003's function) and render `<RescanButton>` in the
-  page header next to the `<h1>`.
-- [X] T010 [P] [US1] In `app/pages/DnsInventory.tsx`, call `useRescan("/api/dns/evaluate", refetch)`
-  and render `<RescanButton>` in the page header.
-- [X] T011 [P] [US1] In `app/pages/PagesInventory.tsx`, call
-  `useRescan("/api/pages/evaluate", refetch)` and render `<RescanButton>` in the page header.
-- [X] T012 [P] [US1] In `app/pages/StorageInventory.tsx`, call
-  `useRescan("/api/storage/evaluate", refetch)` and render `<RescanButton>` in the page header.
-- [X] T013 [P] [US1] In `app/pages/SecurityPostureInventory.tsx`, call
-  `useRescan("/api/security/evaluate", refetch)` and render `<RescanButton>` in the normal (loaded)
-  page header — the `run_id === null` early-return branch is handled separately in US2 (T017).
-- [X] T014 [P] [US1] In `app/pages/ZeroTrustInventory.tsx`, call
-  `useRescan("/api/zero-trust/evaluate", refetch)` and render `<RescanButton>` in the normal (loaded)
-  page header — the `run_id === null` early-return branch is handled separately in US2 (T018).
+- [x] T009 [P] [US1] In `app/pages/ExposureInventory.tsx`, call
+      `useRescan("/api/exposure/evaluate", refetch)` (T003's function) and render `<RescanButton>`
+      in the page header next to the `<h1>`.
+- [x] T010 [P] [US1] In `app/pages/DnsInventory.tsx`, call `useRescan("/api/dns/evaluate", refetch)`
+      and render `<RescanButton>` in the page header.
+- [x] T011 [P] [US1] In `app/pages/PagesInventory.tsx`, call
+      `useRescan("/api/pages/evaluate", refetch)` and render `<RescanButton>` in the page header.
+- [x] T012 [P] [US1] In `app/pages/StorageInventory.tsx`, call
+      `useRescan("/api/storage/evaluate", refetch)` and render `<RescanButton>` in the page header.
+- [x] T013 [P] [US1] In `app/pages/SecurityPostureInventory.tsx`, call
+      `useRescan("/api/security/evaluate", refetch)` and render `<RescanButton>` in the normal
+      (loaded) page header — the `run_id === null` early-return branch is handled separately in US2
+      (T017).
+- [x] T014 [P] [US1] In `app/pages/ZeroTrustInventory.tsx`, call
+      `useRescan("/api/zero-trust/evaluate", refetch)` and render `<RescanButton>` in the normal
+      (loaded) page header — the `run_id === null` early-return branch is handled separately in US2
+      (T018).
 
 ### Tests for User Story 1
 
-- [X] T015 [P] [US1] In `tests/e2e/exposure-inventory.spec.ts`,
-  `tests/e2e/dns-inventory.spec.ts`, `tests/e2e/pages-inventory.spec.ts`,
-  `tests/e2e/storage-inventory.spec.ts`, `tests/e2e/security-inventory.spec.ts`, and
-  `tests/e2e/zero-trust-inventory.spec.ts`: add a re-scan success scenario per file (mock
-  `POST .../evaluate` → 202, mock the inventory refetch to return updated data, assert the button
-  shows "Scanning…" then reverts to "Re-scan" and the new data renders) and a shared re-scan failure
-  scenario per file (mock `POST .../evaluate` → 500, assert an inline error appears and the
-  page's pre-existing findings are unchanged — FR-005). One task per file, six files total, all
-  independent of each other.
+- [x] T015 [P] [US1] In `tests/e2e/exposure-inventory.spec.ts`, `tests/e2e/dns-inventory.spec.ts`,
+      `tests/e2e/pages-inventory.spec.ts`, `tests/e2e/storage-inventory.spec.ts`,
+      `tests/e2e/security-inventory.spec.ts`, and `tests/e2e/zero-trust-inventory.spec.ts`: add a
+      re-scan success scenario per file (mock `POST .../evaluate` → 202, mock the inventory refetch
+      to return updated data, assert the button shows "Scanning…" then reverts to "Re-scan" and the
+      new data renders) and a shared re-scan failure scenario per file (mock `POST .../evaluate` →
+      500, assert an inline error appears and the page's pre-existing findings are unchanged —
+      FR-005). One task per file, six files total, all independent of each other.
 
 **Checkpoint**: User Story 1 is fully functional and independently testable on all six pages.
 
@@ -124,27 +127,28 @@ to showing real results once the scan completes (per quickstart.md Scenario 3).
 
 ### Implementation for User Story 2
 
-- [X] T016 [US2] In `app/pages/SecurityPostureInventory.tsx`, in the `if (data && data.run_id ===
+- [x] T016 [US2] In `app/pages/SecurityPostureInventory.tsx`, in the
+      `if (data && data.run_id ===
   null)` early-return block (around line 409), replace the
-  `No evaluation runs yet. Trigger one via <code>POST /api/security/evaluate</code>.` text with a
-  second `useRescan("/api/security/evaluate", refetch)` call and `<RescanButton>` instance
-  (data-model.md — a second call site is required since this branch renders instead of, not
-  alongside, the normal header).
-- [X] T017 [US2] In `app/pages/ZeroTrustInventory.tsx`, in the `if (data && data.run_id === null)`
-  early-return block (around line 417), replace the
-  `No evaluation runs yet. Trigger one via <code>POST /api/zero-trust/evaluate</code>.` text with a
-  second `useRescan("/api/zero-trust/evaluate", refetch)` call and `<RescanButton>` instance, same
-  pattern as T016.
+      `No evaluation runs yet. Trigger one via <code>POST /api/security/evaluate</code>.` text with
+      a second `useRescan("/api/security/evaluate", refetch)` call and `<RescanButton>` instance
+      (data-model.md — a second call site is required since this branch renders instead of, not
+      alongside, the normal header).
+- [x] T017 [US2] In `app/pages/ZeroTrustInventory.tsx`, in the `if (data && data.run_id === null)`
+      early-return block (around line 417), replace the
+      `No evaluation runs yet. Trigger one via <code>POST /api/zero-trust/evaluate</code>.` text
+      with a second `useRescan("/api/zero-trust/evaluate", refetch)` call and `<RescanButton>`
+      instance, same pattern as T016.
 
 ### Tests for User Story 2
 
-- [X] T018 [P] [US2] In `tests/e2e/security-inventory.spec.ts`, add a never-evaluated-empty-state
-  scenario: mock a `GET /api/security/inventory` response with `run_id: null`, assert the empty
-  state renders a "Re-scan" control with no raw-`curl` instruction text, click it, mock
-  `POST /api/security/evaluate` → 202 and a refetch returning real findings, assert the page
-  transitions from the empty state to showing those findings.
-- [X] T019 [P] [US2] In `tests/e2e/zero-trust-inventory.spec.ts`, same scenario as T018 for the
-  Zero Trust module.
+- [x] T018 [P] [US2] In `tests/e2e/security-inventory.spec.ts`, add a never-evaluated-empty-state
+      scenario: mock a `GET /api/security/inventory` response with `run_id: null`, assert the empty
+      state renders a "Re-scan" control with no raw-`curl` instruction text, click it, mock
+      `POST /api/security/evaluate` → 202 and a refetch returning real findings, assert the page
+      transitions from the empty state to showing those findings.
+- [x] T019 [P] [US2] In `tests/e2e/zero-trust-inventory.spec.ts`, same scenario as T018 for the Zero
+      Trust module.
 
 **Checkpoint**: User Stories 1 AND 2 both work independently across all six pages.
 
@@ -152,15 +156,15 @@ to showing real results once the scan completes (per quickstart.md Scenario 3).
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [X] T020 Run `deno fmt` and `deno lint` across all changed files.
-- [X] T021 Run the full Playwright suite (`deno task test:e2e` or equivalent) — required before push
-  per this project's standing convention, not just the six extended spec files.
-- [X] T022 Walk through quickstart.md Scenarios 1-3 manually against `deno task dev` to confirm the
-  feature works end-to-end, not just under mocked Playwright conditions. Done via `deno task dev` +
-  Chrome, with `window.fetch` patched in-page to stand in for a live Cloudflare account (none
-  available in this environment) — confirmed the header Re-scan button (Exposure) and the
-  never-evaluated empty-state Re-scan button (Security Posture) both render and the
-  pending/"Scanning…" transition works.
+- [x] T020 Run `deno fmt` and `deno lint` across all changed files.
+- [x] T021 Run the full Playwright suite (`deno task test:e2e` or equivalent) — required before push
+      per this project's standing convention, not just the six extended spec files.
+- [x] T022 Walk through quickstart.md Scenarios 1-3 manually against `deno task dev` to confirm the
+      feature works end-to-end, not just under mocked Playwright conditions. Done via
+      `deno task dev` + Chrome, with `window.fetch` patched in-page to stand in for a live
+      Cloudflare account (none available in this environment) — confirmed the header Re-scan button
+      (Exposure) and the never-evaluated empty-state Re-scan button (Security Posture) both render
+      and the pending/"Scanning…" transition works.
 
 ---
 
@@ -175,8 +179,8 @@ to showing real results once the scan completes (per quickstart.md Scenario 3).
   page's extracted refetch function). The six pages' integration tasks (T009-T014) are independent
   of each other.
 - **User Story 2 (Phase 4)**: Depends on Phase 2 completion. T016/T017 do NOT depend on Phase 3's
-  T013/T014 (different render branch, same file) but touching the same file means T013+T016 (both
-  in SecurityPostureInventory.tsx) and T014+T017 (both in ZeroTrustInventory.tsx) should not run as
+  T013/T014 (different render branch, same file) but touching the same file means T013+T016 (both in
+  SecurityPostureInventory.tsx) and T014+T017 (both in ZeroTrustInventory.tsx) should not run as
   literal concurrent edits — sequence those two pairs, everything else can parallelize.
 - **Polish (Phase 5)**: Depends on Phases 3 and 4 both being complete.
 
@@ -192,8 +196,8 @@ to showing real results once the scan completes (per quickstart.md Scenario 3).
 
 - T001-T008 (all of Phase 2) can run in parallel — eight independent files.
 - T009-T014 (Phase 3 implementation) can run in parallel — six independent pages.
-- T015's six per-file test additions can run in parallel with each other, though each depends on
-  its own page's T009-T014 task being done first.
+- T015's six per-file test additions can run in parallel with each other, though each depends on its
+  own page's T009-T014 task being done first.
 - T016/T017 (Phase 4 implementation) can run in parallel with each other (different files), but each
   should sequence after its own page's Phase 3 task (T013 before T016, T014 before T017) since both
   touch the same file.

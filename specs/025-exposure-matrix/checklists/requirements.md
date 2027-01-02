@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Exposure Matrix
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-18
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-18 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -33,9 +32,9 @@
 
 - No [NEEDS CLARIFICATION] markers: the ambiguities raised while drafting (rendering a Worker with
   multiple hostnames of the same entry-point type; behavior on zero-route Workers; search-box match
-  scope) all had a reasonable default available from existing product precedent — documented as
-  Edge Cases and Assumptions rather than left open.
-- The scope boundary around the row-detail action controls (visual only, no real Cloudflare
-  mutation in this feature) was explicitly confirmed with the user before drafting, given several of
-  the design's actions are destructive (e.g. deleting a Worker) — captured in FR-006 and Assumptions.
+  scope) all had a reasonable default available from existing product precedent — documented as Edge
+  Cases and Assumptions rather than left open.
+- The scope boundary around the row-detail action controls (visual only, no real Cloudflare mutation
+  in this feature) was explicitly confirmed with the user before drafting, given several of the
+  design's actions are destructive (e.g. deleting a Worker) — captured in FR-006 and Assumptions.
 - All items pass; ready for `/speckit-plan`.

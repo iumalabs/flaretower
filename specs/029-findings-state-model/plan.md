@@ -31,8 +31,8 @@ dependency.
 for real-SQL tests; existing mock-D1 tests kept where still valid; Playwright for the inbox,
 Overview and dashboard stale display.
 
-**Target Platform**: one Cloudflare Worker (fetch + hourly scheduled handler), Workers Builds deploy,
-D1 migrations applied by `.github/workflows/d1-migrations.yml`.
+**Target Platform**: one Cloudflare Worker (fetch + hourly scheduled handler), Workers Builds
+deploy, D1 migrations applied by `.github/workflows/d1-migrations.yml`.
 
 **Project Type**: web service + SPA in one Worker (`worker/`, `app/`).
 
@@ -42,25 +42,25 @@ module per query (today up to 1.5 M rows); Overview and "what changed" under 2 s
 **Constraints**: hourly audits keep completing (24/day); pruning ≤ 20 k rows per scheduled run;
 every migration statement well under D1's per-statement limit; no new Cloudflare token scope.
 
-**Scale/Scope**: 17 audit sources in 6 modules; a few hundred entities; ~13 k finding rows/day;
-~1.1 M rows / 530 MB today, ~1.2 M rows steady state at 90 days.
+**Scale/Scope**: 17 audit sources in 6 modules; a few hundred entities; ~13 k finding rows/day; ~1.1
+M rows / 530 MB today, ~1.2 M rows steady state at 90 days.
 
 ## Constitution Check
 
-*Gate before Phase 0, re-checked after Phase 1.*
+_Gate before Phase 0, re-checked after Phase 1._
 
-| Principle | Status | Notes |
-| --- | --- | --- |
-| I. Access is the only gate | ✅ | No identity code touched. |
-| II. JWT validation, fail closed | ✅ | No route added; existing middleware unchanged. |
-| III. Single Worker, shared audit logic | ✅ | The new `worker/state/` module is the single writer of known state and alerts, called by each module's one evaluation function used by both `POST /evaluate` and `scheduled()`. It replaces 6 per-module diff/resolve implementations, reducing duplication. |
-| IV. Deno-only toolchain | ✅ | Real-SQL tests use `node:sqlite`, built into Deno; no npm package, no `package.json`. |
-| V. One configuration file | ✅ | No new config file. |
-| VI. Strict TS, test-first, Playwright | ✅ | Tests written with each task; tests run the audits through both entry points; Playwright for inbox counts and stale display. |
-| VII. Never publicly reachable | ✅ | `wrangler.jsonc` untouched. |
-| VIII. Least-privilege secrets | ✅ | No new token scope; nothing new logged. |
-| IX. Every mutation audited | ✅ | No Cloudflare state is mutated. Closing duplicates and auto-resolving are FlareTower-local, like today's auto-resolve (#481); they must not impersonate an operator in `audit_log` (FR-020). |
-| X. English, Conventional Commits | ✅ | |
+| Principle                              | Status | Notes                                                                                                                                                                                                                                                        |
+| -------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| I. Access is the only gate             | ✅     | No identity code touched.                                                                                                                                                                                                                                    |
+| II. JWT validation, fail closed        | ✅     | No route added; existing middleware unchanged.                                                                                                                                                                                                               |
+| III. Single Worker, shared audit logic | ✅     | The new `worker/state/` module is the single writer of known state and alerts, called by each module's one evaluation function used by both `POST /evaluate` and `scheduled()`. It replaces 6 per-module diff/resolve implementations, reducing duplication. |
+| IV. Deno-only toolchain                | ✅     | Real-SQL tests use `node:sqlite`, built into Deno; no npm package, no `package.json`.                                                                                                                                                                        |
+| V. One configuration file              | ✅     | No new config file.                                                                                                                                                                                                                                          |
+| VI. Strict TS, test-first, Playwright  | ✅     | Tests written with each task; tests run the audits through both entry points; Playwright for inbox counts and stale display.                                                                                                                                 |
+| VII. Never publicly reachable          | ✅     | `wrangler.jsonc` untouched.                                                                                                                                                                                                                                  |
+| VIII. Least-privilege secrets          | ✅     | No new token scope; nothing new logged.                                                                                                                                                                                                                      |
+| IX. Every mutation audited             | ✅     | No Cloudflare state is mutated. Closing duplicates and auto-resolving are FlareTower-local, like today's auto-resolve (#481); they must not impersonate an operator in `audit_log` (FR-020).                                                                 |
+| X. English, Conventional Commits       | ✅     |                                                                                                                                                                                                                                                              |
 
 Post-design re-check: no violations; Complexity Tracking not needed.
 
@@ -118,8 +118,8 @@ Ordered so each one is releasable and reviewable on its own. Owner decision (pla
    write path, migration 0019, all 6 modules switched to `recordRun()`. Fixes #580 and #581.
 2. **Bounded reads** (US3): digest, trend, summary and badge counts from `entity_state` and
    `status_changes`; `effective_since`. Fixes #582.
-3. **Dashboards show known state** (US2 acceptance 3, FR-004): `last_run`, `stale_since`, UI markers,
-   inbox `current_status`; Playwright.
+3. **Dashboards show known state** (US2 acceptance 3, FR-004): `last_run`, `stale_since`, UI
+   markers, inbox `current_status`; Playwright.
 4. **Retention** (US4): batched pruning in `scheduled()`, README. Fixes #583.
 
 ## Risks

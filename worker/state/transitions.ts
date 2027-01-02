@@ -72,15 +72,16 @@ function worst(statuses: (KnownStatus | null)[]): KnownStatus | null {
   return result;
 }
 
-// The status of an alert key before this run: the worst known status of its entities in the latest
-// run that evaluated any of them (they share that run's last_seen_at). Entities absent since then —
-// e.g. a DNS record whose content changed — no longer count, and a later run that evaluated nothing
-// (only unknown entities) does not erase the key's last evaluated status.
+// The status of an alert key before this run: the worst known status of its entities evaluated by
+// the latest run that evaluated any of them (they share that run's last_evaluated_at). Entities not
+// evaluated since — e.g. a DNS record whose content changed, or one only seen in data gaps — no
+// longer count, and a later run that evaluated nothing does not erase the key's last status.
 function statusBefore(known: readonly EntityState[]): KnownStatus | null {
   const evaluated = known.filter((e) => e.gone_at === null && e.last_status !== null);
   if (evaluated.length === 0) return null;
-  const latest = evaluated.reduce((m, e) => (e.last_seen_at > m ? e.last_seen_at : m), "");
-  return worst(evaluated.filter((e) => e.last_seen_at === latest).map((e) => e.last_status));
+  const at = (e: EntityState) => e.last_evaluated_at ?? "";
+  const latest = evaluated.reduce((m, e) => (at(e) > m ? at(e) : m), "");
+  return worst(evaluated.filter((e) => at(e) === latest).map((e) => e.last_status));
 }
 
 // The status of an alert key after this run, from what this run evaluated (FR-008): safe only when
@@ -164,16 +165,23 @@ export function computeTransitions(
     const status = row.status as FindingStatus;
     if (status === "not_evaluated") notEvaluatedCount++;
     const prev = knownByEntity.get(key);
-    // Out-of-order completion: an older run never overwrites a newer known state.
-    if (prev && run.evaluatedAt < prev.last_seen_at) continue;
+    // Out-of-order completion (overlapping runs commit in either order): a result never replaces a
+    // newer one of its kind. An evaluation is compared with the last evaluation, a gap with the last
+    // sighting, so a newer data gap cannot hide an older but still most recent evaluation.
+    const newerSighting = prev !== undefined && prev.last_seen_at > run.evaluatedAt;
+    if (
+      status === "not_evaluated" ? newerSighting : (
+        prev?.last_evaluated_at != null && prev.last_evaluated_at > run.evaluatedAt
+      )
+    ) continue;
 
     const base = {
       entity_key: key,
       alert_key: alertKey(source, row),
-      identity_json: identityJson(source, row),
-      last_seen_at: run.evaluatedAt,
+      identity_json: newerSighting ? prev!.identity_json : identityJson(source, row),
+      last_seen_at: newerSighting ? prev!.last_seen_at : run.evaluatedAt,
       gone_at: null,
-      last_run_id: run.runId,
+      last_run_id: newerSighting ? prev!.last_run_id : run.runId,
     };
     let state: EntityState;
     if (status === "not_evaluated") {
@@ -185,11 +193,17 @@ export function computeTransitions(
         stale_since: lastStatus === null ? null : (prev?.stale_since ?? run.evaluatedAt),
       };
     } else {
+      // A newer sighting was a data gap: the entity is stale since that gap (or the first gap of it
+      // after this evaluation, if that one is known), not fresh.
+      const staleSince = !newerSighting ? null : prev!.stale_since !== null &&
+          prev!.stale_since > run.evaluatedAt
+        ? prev!.stale_since
+        : prev!.last_seen_at;
       state = {
         ...base,
         last_status: status,
         last_evaluated_at: run.evaluatedAt,
-        stale_since: null,
+        stale_since: staleSince,
       };
       const from = prev?.last_status ?? null;
       if (from !== status) changes.push({ entity_key: key, from_status: from, to_status: status });
@@ -203,9 +217,9 @@ export function computeTransitions(
   const alertOps: AlertOp[] = [];
   for (const [key, entities] of present) {
     const knownOfKey = (knownByAlertKey.get(key) ?? []).filter((e) => e.gone_at === null);
-    // Out-of-order completion at the alert key level: a DNS key's newest observation may be of
+    // Out-of-order completion at the alert key level: a DNS key's newest evaluation may be of
     // another record content than this run saw, so the entity-level guard above is not enough.
-    if (knownOfKey.some((e) => e.last_seen_at > run.evaluatedAt)) continue;
+    if (knownOfKey.some((e) => (e.last_evaluated_at ?? "") > run.evaluatedAt)) continue;
     const after = statusAfter(entities);
     if (after === null) continue;
     const worstEntity = entities.find((e) => e.state.last_status === after) ?? entities[0];

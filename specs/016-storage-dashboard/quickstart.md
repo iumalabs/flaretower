@@ -2,8 +2,8 @@
 
 **Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13
 
-Manual validation against a real Cloudflare account (real-account dependency — same caveat as
-every prior module's equivalent task; left unchecked in `tasks.md` until run).
+Manual validation against a real Cloudflare account (real-account dependency — same caveat as every
+prior module's equivalent task; left unchecked in `tasks.md` until run).
 
 ## Prerequisites
 
@@ -26,14 +26,14 @@ every prior module's equivalent task; left unchecked in `tasks.md` until run).
 
 ## Scenario 2 — R2 custom domain (User Story 2)
 
-1. On the same evaluated run, confirm the bucket with an enabled custom domain shows that domain
-   in the Custom domain column.
+1. On the same evaluated run, confirm the bucket with an enabled custom domain shows that domain in
+   the Custom domain column.
 2. Confirm the bucket without one shows an explicit "none" state.
 
 ## Scenario 3 — D1 table count and size (User Story 3)
 
-1. Confirm every D1 database's row shows a real table count and a real on-disk size (not zero
-   unless the database genuinely has zero tables / is genuinely empty).
+1. Confirm every D1 database's row shows a real table count and a real on-disk size (not zero unless
+   the database genuinely has zero tables / is genuinely empty).
 2. If feasible, temporarily revoke the token's D1 read access and re-run the evaluation to confirm
    the Tables/Size columns show an explicit "not available" state rather than blocking the rest of
    that database's row from rendering — restore the token scope afterward.

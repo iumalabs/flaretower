@@ -232,8 +232,7 @@ async function attemptRecordRun(
                last_seen_at = excluded.last_seen_at,
                stale_since = excluded.stale_since,
                gone_at = excluded.gone_at,
-               last_run_id = excluded.last_run_id
-             WHERE excluded.last_seen_at >= entity_state.last_seen_at`,
+               last_run_id = excluded.last_run_id`,
           ).bind(
             src,
             s.entity_key,
