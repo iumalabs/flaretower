@@ -600,6 +600,8 @@ interface BucketAlertRow {
   bucket_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -610,6 +612,8 @@ interface KvAlertRow {
   title: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -620,6 +624,8 @@ interface D1AlertRow {
   name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -630,15 +636,15 @@ interface D1AlertRow {
 storageRoutes.get("/alerts", async (c) => {
   const [{ results: bucketRows }, { results: kvRows }, { results: d1Rows }] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT id, bucket_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, bucket_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM r2_bucket_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<BucketAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, namespace_id, title, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, namespace_id, title, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM kv_namespace_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<KvAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, database_uuid, name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, database_uuid, name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM d1_database_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<D1AlertRow>(),
   ]);
@@ -651,6 +657,8 @@ storageRoutes.get("/alerts", async (c) => {
         bucket_name: r.bucket_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -661,6 +669,8 @@ storageRoutes.get("/alerts", async (c) => {
         title: r.title,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -671,6 +681,8 @@ storageRoutes.get("/alerts", async (c) => {
         name: r.name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),

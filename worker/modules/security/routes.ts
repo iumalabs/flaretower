@@ -1001,6 +1001,8 @@ interface SslTlsAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1011,6 +1013,8 @@ interface DnssecAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1021,6 +1025,8 @@ interface WafAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1031,6 +1037,8 @@ interface RateLimitingAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1041,6 +1049,8 @@ interface BotFightModeAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1051,6 +1061,8 @@ interface AlwaysHttpsAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1061,6 +1073,8 @@ interface MinTlsAlertRow {
   zone_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -1079,31 +1093,31 @@ securityRoutes.get("/alerts", async (c) => {
     { results: minTlsRows },
   ] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM ssl_tls_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<SslTlsAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM dnssec_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<DnssecAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM waf_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<WafAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM rate_limiting_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<RateLimitingAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM bot_fight_mode_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<BotFightModeAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM always_https_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<AlwaysHttpsAlertRow>(),
     c.env.DB.prepare(
-      `SELECT id, zone_id, zone_name, previous_status, new_status, detected_at, acknowledged_at
+      `SELECT id, zone_id, zone_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
        FROM min_tls_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
     ).all<MinTlsAlertRow>(),
   ]);
@@ -1117,6 +1131,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1127,6 +1143,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1137,6 +1155,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1147,6 +1167,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1157,6 +1179,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1167,6 +1191,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -1177,6 +1203,8 @@ securityRoutes.get("/alerts", async (c) => {
         zone_name: r.zone_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),

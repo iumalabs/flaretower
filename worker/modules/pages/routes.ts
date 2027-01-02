@@ -545,6 +545,8 @@ interface DomainAlertRow {
   domain_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -555,6 +557,8 @@ interface SubdomainAlertRow {
   subdomain: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -565,6 +569,8 @@ interface DeploymentAlertRow {
   deployment_id: string | null;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -576,15 +582,15 @@ pagesRoutes.get("/alerts", async (c) => {
   const [{ results: domainRows }, { results: subdomainRows }, { results: deploymentRows }] =
     await Promise.all([
       c.env.DB.prepare(
-        `SELECT id, project_name, domain_name, previous_status, new_status, detected_at, acknowledged_at
+        `SELECT id, project_name, domain_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_domain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
       ).all<DomainAlertRow>(),
       c.env.DB.prepare(
-        `SELECT id, project_name, subdomain, previous_status, new_status, detected_at, acknowledged_at
+        `SELECT id, project_name, subdomain, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_subdomain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
       ).all<SubdomainAlertRow>(),
       c.env.DB.prepare(
-        `SELECT id, project_name, deployment_id, previous_status, new_status, detected_at, acknowledged_at
+        `SELECT id, project_name, deployment_id, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_deployment_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
       ).all<DeploymentAlertRow>(),
     ]);
@@ -598,6 +604,8 @@ pagesRoutes.get("/alerts", async (c) => {
         domain_name: r.domain_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -608,6 +616,8 @@ pagesRoutes.get("/alerts", async (c) => {
         subdomain: r.subdomain,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -618,6 +628,8 @@ pagesRoutes.get("/alerts", async (c) => {
         deployment_id: r.deployment_id,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
