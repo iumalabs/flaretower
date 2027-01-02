@@ -77,12 +77,20 @@ const handler: ExportedHandler<Env> = {
       evaluate: (
         env: Env,
         trigger: "scheduled",
-      ) => Promise<{ runId: string; newAlertCount: number; resolvedAlertCount: number }>,
+      ) => Promise<
+        { runId: string; outcome: string | null; newAlertCount: number; resolvedAlertCount: number }
+      >,
     ) =>
       run(`${module} scheduled run`, async () => {
-        const { runId, newAlertCount, resolvedAlertCount } = await evaluate(env, "scheduled");
+        const { runId, outcome, newAlertCount, resolvedAlertCount } = await evaluate(
+          env,
+          "scheduled",
+        );
         reportUnfinishedChecks(module, await findUnfinishedChecks(env.DB, module, runId));
-        return `${runId}, ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`;
+        // specs/029 research.md §8: the run outcome (complete/partial/failed) in the log line.
+        return `${runId} ${
+          outcome ?? "state skipped"
+        }, ${newAlertCount} new alert(s), ${resolvedAlertCount} resolved`;
       });
 
     await Promise.all([

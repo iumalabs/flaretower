@@ -10,14 +10,7 @@ import {
 import { evaluateApplications, evaluateServiceTokens } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 import { summarizeGroupRules } from "./rule-humanizer.ts";
-import type {
-  AccessGroup,
-  AppEvaluation,
-  AppStatus,
-  PolicyRuleLine,
-  TokenEvaluation,
-  TokenStatus,
-} from "./types.ts";
+import type { AccessGroup, AppEvaluation, PolicyRuleLine, TokenEvaluation } from "./types.ts";
 
 interface Env {
   DB: D1Database;

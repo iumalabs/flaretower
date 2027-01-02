@@ -11,12 +11,9 @@ import {
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 import type {
   DeploymentEvaluation,
-  DeploymentStatus,
   DomainAccessEvaluation,
   DomainEvaluation,
-  DomainStatus,
   SubdomainEvaluation,
-  SubdomainStatus,
 } from "./types.ts";
 
 interface Env {

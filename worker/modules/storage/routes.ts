@@ -4,13 +4,7 @@ import { buildStorageInventory } from "./inventory.ts";
 import { evaluateBuckets, evaluateD1Databases, evaluateKvNamespaces } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
-import type {
-  BucketEvaluation,
-  BucketStatus,
-  D1DatabaseEvaluation,
-  KvNamespaceEvaluation,
-  UsageStatus,
-} from "./types.ts";
+import type { BucketEvaluation, D1DatabaseEvaluation, KvNamespaceEvaluation } from "./types.ts";
 
 interface Env {
   DB: D1Database;
