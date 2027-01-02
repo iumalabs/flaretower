@@ -231,8 +231,8 @@ export function computeTransitions(
       const list = late.get(alertKeyOfRow) ?? [];
       list.push({ status, row });
       late.set(alertKeyOfRow, list);
-      const patched = lateUpdate(prev!, status, run.evaluatedAt);
-      if (patched) states.push(patched);
+      // Written even when nothing else changes: the upsert keeps the earliest sighting.
+      states.push(lateUpdate(prev!, status, run.evaluatedAt) ?? prev!);
       // Up to the newest evaluation already recorded: findings of runs still being recorded are
       // logged by their own recordRun().
       if (status !== "not_evaluated") {

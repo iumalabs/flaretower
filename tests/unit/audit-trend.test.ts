@@ -121,3 +121,17 @@ Deno.test("trend: a late evaluation across midnight is in the history", async ()
   assertEquals(days, await legacyTrend(db.asD1(), 3, NOW));
   assertEquals(days[1].counts, counts(1, 0, 0));
 });
+
+Deno.test("trend: a late first sighting before midnight still counts on that midnight", async () => {
+  const db = createTestDb();
+  const midnight = Date.UTC(2027, 0, 17);
+  const t = (ms: number) => new Date(midnight + ms).toISOString();
+  await run(db, "security", "ssl_tls", t(1000), [ssl("safe")]); // commits first
+  await run(db, "security", "ssl_tls", t(-1000), [ssl("not_evaluated")]); // older, commits later
+  const { days } = await computeTrend(db.asD1(), 3, NOW);
+  assertEquals(days.map((d) => [d.hasData, d.counts]), [
+    [false, counts(0, 0, 0)],
+    [true, counts(0, 0, 0, 1)],
+    [true, counts(1, 0, 0)],
+  ]);
+});

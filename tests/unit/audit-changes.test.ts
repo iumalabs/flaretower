@@ -162,3 +162,15 @@ Deno.test("changes: a late evaluation leaves changes of runs still being recorde
     ["warning", "safe", "warning", "critical"],
   );
 });
+
+Deno.test("changes: an entity seen before the cutoff but first evaluated after it is not new", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", 1, [ssl("not_evaluated")]);
+  await run(db, "security", "ssl_tls", 3, [ssl("warning"), ssl("warning", "new.com")]);
+  const { changes } = await computeChanges(db.asD1(), hour(2));
+  assertEquals(sorted(changes.map((c) => [c.entityLabel, c.previousStatus, c.currentStatus])), [
+    ["example.com", "not_evaluated", "warning"],
+    ["new.com", null, "warning"],
+  ]);
+  assertEquals(sorted(changes), sorted(await legacyChanges(db.asD1(), hour(2))));
+});

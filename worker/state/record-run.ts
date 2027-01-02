@@ -168,12 +168,14 @@ async function attemptRecordRun(
   const reader = db.withSession("first-primary");
   let version: number;
   let reads: Awaited<ReturnType<typeof readRun>>[];
+  let hasFirstSeen: boolean;
   try {
     const row = await reader.prepare(`SELECT version FROM state_versions WHERE module = ?`)
       .bind(input.module).first<{ version: number }>();
     if (!row) throw new Error(`no such table: state_versions row for ${input.module}`);
     version = row.version;
     reads = await Promise.all(sources.map((s) => readRun(reader, s, input.runId)));
+    hasFirstSeen = await hasFirstSeenColumn(reader);
   } catch (err) {
     // research.md §6: the code can be deployed minutes before migration 0019 is applied. Skip the
     // state and alert writes of this run and say so; the migration opens any alert this skipped.
@@ -222,9 +224,9 @@ async function attemptRecordRun(
           db.prepare(
             `INSERT INTO entity_state
                (source, entity_key, alert_key, identity_json, last_status, last_evaluated_at,
-                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id,
-                first_seen_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${GUARD}
+                previous_evaluated_at, last_seen_at, stale_since, gone_at, last_run_id
+                ${hasFirstSeen ? ", first_seen_at" : ""})
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasFirstSeen ? ", ?" : ""} WHERE ${GUARD}
              ON CONFLICT (source, entity_key) DO UPDATE SET
                alert_key = excluded.alert_key,
                identity_json = excluded.identity_json,
@@ -234,12 +236,8 @@ async function attemptRecordRun(
                last_seen_at = excluded.last_seen_at,
                stale_since = excluded.stale_since,
                gone_at = excluded.gone_at,
-               last_run_id = excluded.last_run_id,
-               -- The earliest sighting, also when a late run saw the entity before the known one.
-               first_seen_at = CASE
-                 WHEN entity_state.first_seen_at IS NULL
-                   OR excluded.first_seen_at < entity_state.first_seen_at
-                 THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`,
+               last_run_id = excluded.last_run_id
+               ${hasFirstSeen ? FIRST_SEEN_UPDATE : ""}`,
           ).bind(
             src,
             s.entity_key,
@@ -252,7 +250,7 @@ async function attemptRecordRun(
             s.stale_since,
             s.gone_at,
             s.last_run_id,
-            input.evaluatedAt,
+            ...(hasFirstSeen ? [input.evaluatedAt] : []),
             ...guard,
           ),
         );
@@ -317,6 +315,25 @@ async function attemptRecordRun(
 // migration 0019 derived them: one row per run (the worse status if listed twice), not_evaluated
 // skipped, a change wherever the status differs from the evaluation before. Only this entity's
 // history after its last evaluation before the late run is read.
+// The earliest sighting, also when a late run saw the entity before the known one.
+const FIRST_SEEN_UPDATE = `, first_seen_at = CASE
+                 WHEN entity_state.first_seen_at IS NULL
+                   OR excluded.first_seen_at < entity_state.first_seen_at
+                 THEN excluded.first_seen_at ELSE entity_state.first_seen_at END`;
+
+// Migration 0020 adds entity_state.first_seen_at. Migrations run on the push to main and the Worker
+// deploys with the release, but the writer stays compatible with schema 0019 in case the order ever
+// differs; 0020's trigger then fills first_seen_at for rows inserted without it.
+async function hasFirstSeenColumn(db: D1DatabaseSession | D1Database): Promise<boolean> {
+  try {
+    await db.prepare(`SELECT first_seen_at FROM entity_state LIMIT 0`).all();
+    return true;
+  } catch (err) {
+    if (err instanceof Error && /no such column: first_seen_at/.test(err.message)) return false;
+    throw err;
+  }
+}
+
 function lateHistoryStatements(
   db: D1Database,
   source: AuditSource,

@@ -19,8 +19,11 @@ export type KnownStatus = "safe" | "warning" | "critical";
 export interface EntityChange {
   source: AuditSource;
   identity: Record<string, unknown>;
-  /** The known status at the cutoff; null when the entity was first observed after it. */
-  previousStatus: KnownStatus | null;
+  /**
+   * The known status at the cutoff: not_evaluated when the entity was seen by then but not yet
+   * evaluated successfully, null when it was first seen after the cutoff.
+   */
+  previousStatus: KnownStatus | "not_evaluated" | null;
   currentStatus: KnownStatus;
 }
 
@@ -42,15 +45,17 @@ export async function changedSince(db: D1Database, since: string): Promise<Entit
          ROW_NUMBER() OVER (PARTITION BY source, entity_key ORDER BY changed_at, seq) AS rn
        FROM recent
      )
-     SELECT f.source, e.identity_json, f.from_status, e.last_status
+     SELECT f.source, e.identity_json, e.last_status,
+       CASE WHEN f.from_status IS NULL AND e.first_seen_at <= ? THEN 'not_evaluated'
+            ELSE f.from_status END AS from_status
      FROM first f
      JOIN entity_state e ON e.source = f.source AND e.entity_key = f.entity_key
      WHERE f.rn = 1 AND e.last_status IS NOT NULL AND f.from_status IS NOT e.last_status`,
-  ).bind(since).all<
+  ).bind(since, since).all<
     {
       source: string;
       identity_json: string;
-      from_status: KnownStatus | null;
+      from_status: KnownStatus | "not_evaluated" | null;
       last_status: KnownStatus;
     }
   >();
