@@ -111,8 +111,8 @@ directory next to `worker/modules/` because it serves all modules, as `worker/co
 
 ## Delivery slices
 
-Ordered so each one is releasable and reviewable on its own (one PR each, or one PR for everything —
-the owner decides):
+Ordered so each one is releasable and reviewable on its own. Owner decision (plan review,
+2027-01-02): one PR per slice; one migration, deploy-order risk accepted:
 
 1. **Harness + shared state + migration** (US1, US2 core, US5): SQLite test harness, `worker/state/`
    write path, migration 0019, all 6 modules switched to `recordRun()`. Fixes #580 and #581.
