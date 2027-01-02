@@ -2,15 +2,7 @@ import { Hono } from "hono";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { buildStorageInventory } from "./inventory.ts";
 import { evaluateBuckets, evaluateD1Databases, evaluateKvNamespaces } from "./evaluate.ts";
-import {
-  diffForBucketAlerts,
-  diffForD1DatabaseAlerts,
-  diffForKvNamespaceAlerts,
-  type OpenAlert,
-  resolveForBucketAlerts,
-  resolveForD1DatabaseAlerts,
-  resolveForKvNamespaceAlerts,
-} from "./alerts.ts";
+import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import type {
   BucketEvaluation,
@@ -28,88 +20,6 @@ interface Env {
 
 export const storageRoutes = new Hono<{ Bindings: Env }>();
 
-// issue #465 — D1 read queries can be served by a read replica that lags
-// behind the primary (Cloudflare's documented D1 replication behavior).
-// getPrevious*Statuses below runs in a fresh Worker invocation every time
-// (the scheduled hourly run, or a manual/account-wide RE-SCAN), so a stale
-// replica here means "the most recent run" silently isn't the most recent
-// run — some OTHER, still-more-recent invocation's write hasn't propagated
-// to whichever replica this read landed on yet. Confirmed live: the same
-// D1 database repeatedly re-fired a fresh "safe -> warning" alert while its
-// real status had stayed "warning" the entire time — the previous-status
-// read was seeing an older run than the one that actually preceded it.
-// `env.DB.withSession("first-primary")` forces this invocation's first
-// query to hit the primary (which always has every committed write),
-// eliminating that lag for exactly the read that needs it. The batched
-// INSERTs later in this function are unaffected — D1 writes always go to
-// the primary regardless of session.
-// Exported for tests/unit/storage-routes.test.ts to verify the reads below
-// actually go through a "first-primary" session, not env.DB directly.
-export function previousStatusReader(env: Env): D1DatabaseSession {
-  return env.DB.withSession("first-primary");
-}
-
-// The most recent run's per-entity status, read BEFORE the current run is
-// inserted — same pattern as every prior module.
-export async function getPreviousBucketStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, BucketStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT bucket_name, status FROM r2_bucket_findings
-     WHERE run_id = (SELECT run_id FROM r2_bucket_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ bucket_name: string; status: BucketStatus }>();
-  return new Map(rows.map((r) => [r.bucket_name, r.status]));
-}
-
-export async function getPreviousKvNamespaceStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, UsageStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT namespace_id, status FROM kv_namespace_findings
-     WHERE run_id = (SELECT run_id FROM kv_namespace_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ namespace_id: string; status: UsageStatus }>();
-  return new Map(rows.map((r) => [r.namespace_id, r.status]));
-}
-
-export async function getPreviousD1DatabaseStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, UsageStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT database_uuid, status FROM d1_database_findings
-     WHERE run_id = (SELECT run_id FROM d1_database_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ database_uuid: string; status: UsageStatus }>();
-  return new Map(rows.map((r) => [r.database_uuid, r.status]));
-}
-
-// issue #481 — every alert still open (unacknowledged, unresolved), read
-// BEFORE the current run so resolveFor*Alerts (alerts.ts) can decide which
-// of them the run that's about to be inserted just resolved. Same
-// withSession("first-primary") reader as getPrevious*Statuses above
-// (issue #465) — this is exactly the same class of stale-replica risk.
-export async function getOpenBucketAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, bucket_name AS entityId FROM r2_bucket_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
-export async function getOpenKvNamespaceAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, namespace_id AS entityId FROM kv_namespace_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
-export async function getOpenD1DatabaseAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, database_uuid AS entityId FROM d1_database_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
 // Shared by POST /evaluate (interactive) and the scheduled handler —
 // constitution Principle III.
 export async function runStorageEvaluation(
@@ -122,28 +32,16 @@ export async function runStorageEvaluation(
     bucketResults: BucketEvaluation[];
     kvResults: KvNamespaceEvaluation[];
     d1Results: D1DatabaseEvaluation[];
+    outcome: RunOutcome | null;
     newAlertCount: number;
     resolvedAlertCount: number;
   }
 > {
   const creds = { accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_API_TOKEN };
-  const reader = previousStatusReader(env);
   const [
     { buckets, kvNamespaces, d1Databases, accessApplications, bindingReferences },
-    previousBucketStatuses,
-    previousKvNamespaceStatuses,
-    previousD1DatabaseStatuses,
-    openBucketAlerts,
-    openKvNamespaceAlerts,
-    openD1DatabaseAlerts,
   ] = await Promise.all([
     buildStorageInventory(creds),
-    getPreviousBucketStatuses(reader),
-    getPreviousKvNamespaceStatuses(reader),
-    getPreviousD1DatabaseStatuses(reader),
-    getOpenBucketAlerts(reader),
-    getOpenKvNamespaceAlerts(reader),
-    getOpenD1DatabaseAlerts(reader),
   ]);
 
   const bucketResults = evaluateBuckets(
@@ -225,80 +123,14 @@ export async function runStorageEvaluation(
     await env.DB.batch(statements);
   }
 
-  const newBucketAlerts = diffForBucketAlerts(bucketResults, previousBucketStatuses);
-  const newKvAlerts = diffForKvNamespaceAlerts(kvResults, previousKvNamespaceStatuses);
-  const newD1Alerts = diffForD1DatabaseAlerts(d1Results, previousD1DatabaseStatuses);
-
-  // issue #481 — the ids resolveFor*Alerts (alerts.ts) says just recovered
-  // to safe, turned into one UPDATE statement per id against its own
-  // alerts table.
-  function resolveStatements(table: string, ids: string[]): D1PreparedStatement[] {
-    return ids.map((id) =>
-      env.DB.prepare(`UPDATE ${table} SET resolved_at = ? WHERE id = ?`).bind(evaluatedAt, id)
-    );
-  }
-
-  const resolvedBucketAlertStatements = resolveStatements(
-    "r2_bucket_alerts",
-    resolveForBucketAlerts(bucketResults, openBucketAlerts),
-  );
-  const resolvedKvAlertStatements = resolveStatements(
-    "kv_namespace_alerts",
-    resolveForKvNamespaceAlerts(kvResults, openKvNamespaceAlerts),
-  );
-  const resolvedD1AlertStatements = resolveStatements(
-    "d1_database_alerts",
-    resolveForD1DatabaseAlerts(d1Results, openD1DatabaseAlerts),
-  );
-
-  const bucketAlertStatements = newBucketAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO r2_bucket_alerts (id, bucket_name, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(crypto.randomUUID(), a.bucketName, a.previousStatus, a.newStatus, runId, evaluatedAt)
-  );
-
-  const kvAlertStatements = newKvAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO kv_namespace_alerts (id, namespace_id, title, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.namespaceId,
-      a.title,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const d1AlertStatements = newD1Alerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO d1_database_alerts (id, database_uuid, name, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.databaseUuid,
-      a.name,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const alertStatements = [
-    ...bucketAlertStatements,
-    ...kvAlertStatements,
-    ...d1AlertStatements,
-    ...resolvedBucketAlertStatements,
-    ...resolvedKvAlertStatements,
-    ...resolvedD1AlertStatements,
-  ];
-  if (alertStatements.length > 0) {
-    await env.DB.batch(alertStatements);
-  }
+  // specs/029-findings-state-model: known state and alerts come from the shared state module;
+  // only evaluated statuses open, escalate or resolve an alert.
+  const { outcome, openedAlertCount, resolvedAlertCount } = await recordRun(env.DB, {
+    module: "storage",
+    trigger,
+    runId,
+    evaluatedAt,
+  });
 
   return {
     runId,
@@ -306,9 +138,9 @@ export async function runStorageEvaluation(
     bucketResults,
     kvResults,
     d1Results,
-    newAlertCount: newBucketAlerts.length + newKvAlerts.length + newD1Alerts.length,
-    resolvedAlertCount: resolvedBucketAlertStatements.length + resolvedKvAlertStatements.length +
-      resolvedD1AlertStatements.length,
+    outcome,
+    newAlertCount: openedAlertCount,
+    resolvedAlertCount,
   };
 }
 
