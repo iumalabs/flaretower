@@ -68,7 +68,7 @@ One row per module run, interactive or scheduled. Pruned after 90 days.
 | `entity_count` | INTEGER NOT NULL | |
 | `not_evaluated_count` | INTEGER NOT NULL | |
 
-Index `(module, evaluated_at)`. A module run spanning several sources (security has 8) is one row;
+Index `(module, evaluated_at)`. A module run spanning several sources (security has 7) is one row;
 a source whose own listing failed inside an otherwise successful run counts as failed for that
 source only (its entities are absent, not `not_evaluated`, so nothing changes for them).
 
@@ -98,7 +98,7 @@ New columns on every `*_alerts` table:
 | `r2_bucket_alerts` | `bucket_name` |
 | `kv_namespace_alerts` | `namespace_id` |
 | `d1_database_alerts` | `database_uuid` |
-| the 8 security tables | `zone_id` |
+| the 7 security tables | `zone_id` |
 
 - `previous_status` and `new_status` keep their meaning (the transition that opened the alert);
   `current_status` is what the inbox shows.

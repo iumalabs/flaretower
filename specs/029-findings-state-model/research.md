@@ -43,6 +43,11 @@ The alert key is the alert table's identity: the finding identity for 16 sources
 key's status is the worst last evaluated status of its entities; it resolves only when all of them
 are evaluated `safe` (today's #481 rule).
 
+Only the entities the latest run listing the key saw count (implementation finding): before a run
+they are the key's entities sharing the newest `last_seen_at`, after it the entities present in the
+run. A DNS record whose content changed leaves its old entity behind with its last status; without
+this rule that stale entity would keep the alert open until it is marked gone.
+
 Acknowledgement needs no extra state: an acknowledged alert is not open, and a new alert opens only
 on a transition from none/`safe`, so repeated `warning` runs after an acknowledgement open nothing
 (FR-009). This is also today's behaviour when no data gap happens.

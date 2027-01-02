@@ -39,9 +39,9 @@ change (FR-012, research §4).
 
 **Purpose**: a real-SQL test harness, needed by every later test.
 
-- [ ] T001 Create the D1 adapter over Deno's built-in `node:sqlite` in `tests/unit/helpers/sqlite-d1.ts`: `prepare().bind().first()/all()/run()`, `batch()` (one transaction, rolled back on error), `withSession()` returning itself, and `createTestDb()` that applies every file of `worker/db/migrations/` in name order to an in-memory database (research §7)
-- [ ] T002 [P] Add `tests/unit/sqlite-d1-harness.test.ts`: all migrations apply; `batch()` rolls back on a failing statement; `json_array('a','b"c','ü')` in SQL equals `JSON.stringify(["a",'b"c',"ü"])` (research §1)
-- [ ] T003 [P] Add seed helpers in `tests/unit/helpers/seed-findings.ts` that insert finding rows for any source from `worker/modules/audit/sources.ts` (entity identity, status, `run_id`, `evaluated_at`), including the failed-run marker rows each module writes today (e.g. DNS `zone_id = '(unavailable)'`)
+- [x] T001 Create the D1 adapter over Deno's built-in `node:sqlite` in `tests/unit/helpers/sqlite-d1.ts`: `prepare().bind().first()/all()/run()`, `batch()` (one transaction, rolled back on error), `withSession()` returning itself, and `createTestDb()` that applies every file of `worker/db/migrations/` in name order to an in-memory database (research §7)
+- [x] T002 [P] Add `tests/unit/sqlite-d1-harness.test.ts`: all migrations apply; `batch()` rolls back on a failing statement; `json_array('a','b"c','ü')` in SQL equals `JSON.stringify(["a",'b"c',"ü"])` (research §1)
+- [x] T003 [P] Add seed helpers in `tests/unit/helpers/seed-findings.ts` that insert finding rows for any source from `worker/modules/audit/sources.ts` (entity identity, status, `run_id`, `evaluated_at`), including the failed-run marker rows each module writes today (e.g. DNS `zone_id = '(unavailable)'`)
 
 ---
 
@@ -51,11 +51,11 @@ change (FR-012, research §4).
 
 **⚠️ CRITICAL**: no user story work starts before this phase is done.
 
-- [ ] T004 Add `alertKeyColumns` to every source in `worker/modules/audit/sources.ts` as listed in data-model.md ("Alert tables"), plus a `source` id `"<module>/<kind>"` if the registry has none; extend `tests/unit/audit-sources.test.ts` so every source has non-empty alert key columns that exist in its alert table and are a subset of its finding identity or label columns
-- [ ] T005 Write migration steps 1, 2 and 4 in `worker/db/migrations/0019_findings_state_model.sql`: create `entity_state`, `status_changes`, `audit_runs` with the columns and indexes of data-model.md; add `current_status`, `status_changed_at`, `closed_reason` to the 17 alert tables and set `current_status = new_status`; leave a marked place for step 3 (duplicates) before the partial unique indexes, filled in T028
-- [ ] T006 [P] Implement `worker/state/keys.ts`: `entityKey(source, row)` and `alertKey(source, row)` as `JSON.stringify` of the column values in registry order, `identityJson(source, row)`; unit tests in `tests/unit/state-keys.test.ts`, including that a DNS alert key drops `content`
-- [ ] T007 [P] Write `tests/unit/state-transitions.test.ts` first, covering the table in research §2 and data-model.md "State transitions": evaluated → state set and stale cleared; `not_evaluated` → status kept, `stale_since` set once; absent → nothing; absent 90 days → gone; failed run → no change; out-of-order run time older than `last_seen_at` → ignored; DNS alert key status is the worst of its entities and resolves only when all are `safe`
-- [ ] T008 Implement the pure function `computeTransitions(known, evaluations, run)` in `worker/state/transitions.ts` returning new state rows, status change rows and alert operations (`open`, `update_severity`, `resolve`, `gone`) so that T007 passes; no I/O in this file
+- [x] T004 Add `alertKeyColumns` to every source in `worker/modules/audit/sources.ts` as listed in data-model.md ("Alert tables"), plus a `source` id `"<module>/<kind>"` if the registry has none; extend `tests/unit/audit-sources.test.ts` so every source has non-empty alert key columns that exist in its alert table and are a subset of its finding identity or label columns
+- [x] T005 Write migration steps 1, 2 and 4 in `worker/db/migrations/0019_findings_state_model.sql`: create `entity_state`, `status_changes`, `audit_runs` with the columns and indexes of data-model.md; add `current_status`, `status_changed_at`, `closed_reason` to the 17 alert tables and set `current_status = new_status`; leave a marked place for step 3 (duplicates) before the partial unique indexes, filled in T028
+- [x] T006 [P] Implement `worker/state/keys.ts`: `entityKey(source, row)` and `alertKey(source, row)` as `JSON.stringify` of the column values in registry order, `identityJson(source, row)`; unit tests in `tests/unit/state-keys.test.ts`, including that a DNS alert key drops `content`
+- [x] T007 [P] Write `tests/unit/state-transitions.test.ts` first, covering the table in research §2 and data-model.md "State transitions": evaluated → state set and stale cleared; `not_evaluated` → status kept, `stale_since` set once; absent → nothing; absent 90 days → gone; failed run → no change; out-of-order run time older than `last_seen_at` → ignored; DNS alert key status is the worst of its entities and resolves only when all are `safe`
+- [x] T008 Implement the pure function `computeTransitions(known, evaluations, run)` in `worker/state/transitions.ts` returning new state rows, status change rows and alert operations (`open`, `update_severity`, `resolve`, `gone`) so that T007 passes; no I/O in this file
 
 **Checkpoint**: schema and transition rules exist and are tested; modules are unchanged.
 
@@ -71,21 +71,21 @@ evaluated statuses.
 
 ### Tests for User Story 1
 
-- [ ] T009 [P] [US1] Write `tests/unit/state-record-run.test.ts` on the SQLite harness for one source per module shape (single-key exposure, multi-record DNS, multi-source security): scenarios 1–6 of spec US1, and two `recordRun` calls with the same old state in one test (overlapping runs) still leave one open alert
-- [ ] T010 [P] [US1] Add a partial unique index test to `tests/unit/state-record-run.test.ts`: a second open alert with the same alert key is rejected by the database, while one acknowledged or resolved plus one open is allowed
+- [x] T009 [P] [US1] Write `tests/unit/state-record-run.test.ts` on the SQLite harness for one source per module shape (single-key exposure, multi-record DNS, multi-source security): scenarios 1–6 of spec US1, and two `recordRun` calls with the same old state in one test (overlapping runs) still leave one open alert
+- [x] T010 [P] [US1] Add a partial unique index test to `tests/unit/state-record-run.test.ts`: a second open alert with the same alert key is rejected by the database, while one acknowledged or resolved plus one open is allowed
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Implement `recordRun(env, { module, trigger, runId, evaluatedAt, outcome, evaluations })` in `worker/state/record-run.ts`: read `entity_state` for the module's sources with `withSession("first-primary")`, call `computeTransitions`, then write `audit_runs`, `entity_state` (upsert guarded by `last_seen_at`), `status_changes` and alert operations in one `batch()`; alerts use `INSERT … ON CONFLICT (<alert key>) WHERE acknowledged_at IS NULL AND resolved_at IS NULL DO UPDATE SET current_status, status_changed_at`; resolve sets `resolved_at` and `closed_reason = 'resolved'`
-- [ ] T012 [US1] Add the migration guard to `worker/state/record-run.ts`: if `entity_state` does not exist, skip alert and state writes for this run and report with `reportJobFailure` (research §6, accepted deploy-order risk)
-- [ ] T013 [US1] Switch Workers & Access exposure to `recordRun()` in `worker/modules/workers-access-exposure/routes.ts` and remove its diff/resolve code from `worker/modules/workers-access-exposure/alerts.ts`; update `tests/unit/evaluate.test.ts`, `tests/unit/alerts.test.ts` and `tests/unit/routes.test.ts`
-- [ ] T014 [P] [US1] Switch DNS to `recordRun()` in `worker/modules/dns/routes.ts`, remove `diffForDnsAlerts`/`resolveForDnsAlerts` from `worker/modules/dns/alerts.ts`; update `tests/unit/dns-routes.test.ts`, `tests/unit/dns-alerts.test.ts`, `tests/unit/dns-evaluate.test.ts`
-- [ ] T015 [P] [US1] Switch Zero Trust (apps and tokens) to `recordRun()` in `worker/modules/zero-trust/routes.ts` and `worker/modules/zero-trust/alerts.ts`; keep `zt_evaluation_runs` written as today; update `tests/unit/zero-trust-*.test.ts`
-- [ ] T016 [P] [US1] Switch Pages (domain, subdomain, deployment) to `recordRun()` in `worker/modules/pages/routes.ts` and `worker/modules/pages/alerts.ts`; update `tests/unit/pages-*.test.ts`
-- [ ] T017 [P] [US1] Switch Storage (R2, KV, D1) to `recordRun()` in `worker/modules/storage/routes.ts` and `worker/modules/storage/alerts.ts`; update `tests/unit/storage-*.test.ts`
-- [ ] T018 [P] [US1] Switch Security Posture (8 settings) to `recordRun()` as one module run in `worker/modules/security/routes.ts` and `worker/modules/security/alerts.ts`, removing the `getPrevious*Statuses` readers; update `tests/unit/security-*.test.ts`
-- [ ] T019 [US1] Return `current_status` and `status_changed_at` from `GET /api/audit/alerts` in `worker/modules/audit/inbox.ts` and from every `GET /api/<module>/alerts` (contracts/api.md); extend `tests/unit/audit-inbox.test.ts`
-- [ ] T020 [US1] Add `tests/unit/scheduled-state.test.ts`: `scheduled()` in `worker/index.ts` and `POST /evaluate` of one module produce the same `entity_state` and alerts for the same Cloudflare responses (Principle III)
+- [x] T011 [US1] Implement `recordRun(env, { module, trigger, runId, evaluatedAt, outcome, evaluations })` in `worker/state/record-run.ts`: read `entity_state` for the module's sources with `withSession("first-primary")`, call `computeTransitions`, then write `audit_runs`, `entity_state` (upsert guarded by `last_seen_at`), `status_changes` and alert operations in one `batch()`; alerts use `INSERT … ON CONFLICT (<alert key>) WHERE acknowledged_at IS NULL AND resolved_at IS NULL DO UPDATE SET current_status, status_changed_at`; resolve sets `resolved_at` and `closed_reason = 'resolved'`
+- [x] T012 [US1] Add the migration guard to `worker/state/record-run.ts`: if `entity_state` does not exist, skip alert and state writes for this run and report with `reportJobFailure` (research §6, accepted deploy-order risk)
+- [x] T013 [US1] Switch Workers & Access exposure to `recordRun()` in `worker/modules/workers-access-exposure/routes.ts` and remove its diff/resolve code from `worker/modules/workers-access-exposure/alerts.ts`; update `tests/unit/evaluate.test.ts`, `tests/unit/alerts.test.ts` and `tests/unit/routes.test.ts`
+- [x] T014 [P] [US1] Switch DNS to `recordRun()` in `worker/modules/dns/routes.ts`, remove `diffForDnsAlerts`/`resolveForDnsAlerts` from `worker/modules/dns/alerts.ts`; update `tests/unit/dns-routes.test.ts`, `tests/unit/dns-alerts.test.ts`, `tests/unit/dns-evaluate.test.ts`
+- [x] T015 [P] [US1] Switch Zero Trust (apps and tokens) to `recordRun()` in `worker/modules/zero-trust/routes.ts` and `worker/modules/zero-trust/alerts.ts`; keep `zt_evaluation_runs` written as today; update `tests/unit/zero-trust-*.test.ts`
+- [x] T016 [P] [US1] Switch Pages (domain, subdomain, deployment) to `recordRun()` in `worker/modules/pages/routes.ts` and `worker/modules/pages/alerts.ts`; update `tests/unit/pages-*.test.ts`
+- [x] T017 [P] [US1] Switch Storage (R2, KV, D1) to `recordRun()` in `worker/modules/storage/routes.ts` and `worker/modules/storage/alerts.ts`; update `tests/unit/storage-*.test.ts`
+- [x] T018 [P] [US1] Switch Security Posture (7 settings) to `recordRun()` as one module run in `worker/modules/security/routes.ts` and `worker/modules/security/alerts.ts`, removing the `getPrevious*Statuses` readers; update `tests/unit/security-*.test.ts`
+- [x] T019 [US1] Return `current_status` and `status_changed_at` from `GET /api/audit/alerts` in `worker/modules/audit/inbox.ts` and from every `GET /api/<module>/alerts` (contracts/api.md); extend `tests/unit/audit-inbox.test.ts`
+- [x] T020 [US1] Add `tests/unit/scheduled-state.test.ts`: `scheduled()` in `worker/index.ts` and `POST /evaluate` of one module produce the same `entity_state` and alerts for the same Cloudflare responses (Principle III)
 
 **Checkpoint**: every module writes through `worker/state/`; no duplicate alerts can be created.
 
@@ -100,13 +100,13 @@ statuses: zero alerts opened by the third run, for every module.
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Add a per-module test table to `tests/unit/state-failed-run.test.ts`: for each of the 6 modules, mock the inventory call to fail in run 2 and check that run 3 opens and resolves nothing (SC-003); a partial run sets `stale_since` and keeps `last_status`
+- [x] T021 [P] [US2] Add a per-module test table to `tests/unit/state-failed-run.test.ts`: for each of the 6 modules, mock the inventory call to fail in run 2 and check that run 3 opens and resolves nothing (SC-003); a partial run sets `stale_since` and keeps `last_status`
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Add `runOutcome(evaluations, inventoryFailed)` to `worker/state/record-run.ts` (`complete` / `partial` / `failed`, research §3) and make every module pass `inventoryFailed` when it writes its marker row; a failed run writes only its `audit_runs` row and its findings
-- [ ] T023 [US2] Treat a source whose own listing failed inside a successful module run as absent for that source only (data-model.md "audit_runs") in `worker/state/record-run.ts` and `worker/modules/security/routes.ts`
-- [ ] T024 [US2] Add the run outcome to the scheduled log line per module in `worker/index.ts`; keep `reportJobFailure` and `reportUnfinishedChecks` calls as they are (FR-021, research §8); extend `tests/unit/scheduled.test.ts`
+- [x] T022 [US2] Add `runOutcome(evaluations, inventoryFailed)` to `worker/state/record-run.ts` (`complete` / `partial` / `failed`, research §3) and derive a listing failure from the marker rows every module already writes (an alert key value in parentheses, e.g. `(unavailable)`), so modules need no extra flag; a failed run writes only its `audit_runs` row and its findings
+- [x] T023 [US2] Treat a source whose own listing failed inside a successful module run as absent for that source only (data-model.md "audit_runs") in `worker/state/record-run.ts` and `worker/modules/security/routes.ts`
+- [x] T024 [US2] Add the run outcome to the scheduled log line per module in `worker/index.ts`; keep `reportJobFailure` and `reportUnfinishedChecks` calls as they are (FR-021, research §8); extend `tests/unit/scheduled.test.ts`
 
 **Checkpoint**: #580 is fixed in code; dashboards still show raw latest-run data until PR 3.
 
@@ -121,16 +121,16 @@ trip) with acknowledged and resolved alerts mixed in, apply migration 0019, chec
 
 ### Tests for User Story 5
 
-- [ ] T025 [P] [US5] Write `tests/unit/migration-0019.test.ts`: apply migrations up to 0018, seed with `tests/unit/helpers/seed-findings.ts` (DNS: 3 open alerts for one zone+name+type, one acknowledged; exposure: open alert for an entity now `safe`; an entity ending in trailing `not_evaluated` rows; history older than 90 days), apply 0019, assert spec US5 scenarios 1, 2 and 4
-- [ ] T026 [P] [US5] Add to `tests/unit/migration-0019.test.ts`: applying the body of 0019 a second time changes no row (scenario 3, FR-020); no row in `audit_log` is written; no alert gets `acknowledged_at`
-- [ ] T027 [P] [US5] Add to `tests/unit/migration-0019.test.ts`: the `entity_state` produced by the migration equals what `recordRun` produces when replaying the same history run by run
+- [x] T025 [P] [US5] Write `tests/unit/migration-0019.test.ts`: apply migrations up to 0018, seed with `tests/unit/helpers/seed-findings.ts` (DNS: 3 open alerts for one zone+name+type, one acknowledged; exposure: open alert for an entity now `safe`; an entity ending in trailing `not_evaluated` rows; history older than 90 days), apply 0019, assert spec US5 scenarios 1, 2 and 4
+- [x] T026 [P] [US5] Add to `tests/unit/migration-0019.test.ts`: applying the body of 0019 a second time changes no row (scenario 3, FR-020); no row in `audit_log` is written; no alert gets `acknowledged_at`
+- [x] T027 [P] [US5] Add to `tests/unit/migration-0019.test.ts`: the `entity_state` produced by the migration equals what `recordRun` produces when replaying the same history run by run
 
 ### Implementation for User Story 5
 
-- [ ] T028 [US5] Write step 3 in `worker/db/migrations/0019_findings_state_model.sql`: for each of the 17 alert tables keep the oldest open alert per alert key, set its `current_status` to the newest duplicate's status, close the others with `resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')` and `closed_reason = 'duplicate'`, guarded by `closed_reason IS NULL`
-- [ ] T029 [US5] Write step 5 in the same file: backfill `entity_state` per source with a window over history (`last_status` = last evaluated, `stale_since` = first trailing `not_evaluated`, `last_seen_at`, `identity_json`, keys via `json_array`) and `status_changes` for the last 90 days, skipping failed-run marker rows; `INSERT … ON CONFLICT DO NOTHING`
-- [ ] T030 [US5] Write step 6 in the same file: resolve open alerts whose alert key is known `safe` with `closed_reason = 'resolved'`; then confirm the partial unique indexes of step 4 are created after step 3
-- [ ] T031 [US5] Dry-run the migration against a local copy of the production schema with the row counts from research (seed about 380 k DNS rows) in `tests/unit/migration-0019.test.ts` behind an opt-in env flag, and record the heaviest statement's time in the PR description
+- [x] T028 [US5] Write step 3 in `worker/db/migrations/0019_findings_state_model.sql`: for each of the 17 alert tables keep the oldest open alert per alert key, set its `current_status` to the newest duplicate's status, close the others with `resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')` and `closed_reason = 'duplicate'`, guarded by `closed_reason IS NULL`
+- [x] T029 [US5] Write step 5 in the same file: backfill `entity_state` per source with a window over history (`last_status` = last evaluated, `stale_since` = first trailing `not_evaluated`, `last_seen_at`, `identity_json`, keys via `json_array`) and `status_changes` for the last 90 days, skipping failed-run marker rows; `INSERT … ON CONFLICT DO NOTHING`
+- [x] T030 [US5] Write step 6 in the same file: resolve open alerts whose alert key is known `safe` with `closed_reason = 'resolved'`; then confirm the partial unique indexes of step 4 are created after step 3
+- [x] T031 [US5] Dry-run the migration against a local copy of the production schema with the row counts from research (seed about 380 k DNS rows) in `tests/unit/migration-0019.test.ts` as a one-off script outside the test suite, and record the heaviest statement's time in the PR description
 
 **Checkpoint**: PR 1 complete — open the PR (Closes #580, #581; Refs #585).
 
