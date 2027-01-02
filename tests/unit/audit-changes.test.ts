@@ -174,3 +174,16 @@ Deno.test("changes: an entity seen before the cutoff but first evaluated after i
   ]);
   assertEquals(sorted(changes), sorted(await legacyChanges(db.asD1(), hour(2))));
 });
+
+Deno.test("changes: a late rebuild ignores findings of a run that never recorded its state", async () => {
+  const db = createTestDb();
+  await run(db, "security", "ssl_tls", 0, [ssl("safe")]);
+  // Run 1 wrote findings, then its recordRun() failed.
+  insertFindings(db, "security", "ssl_tls", { runId: "lost", evaluatedAt: hour(1) }, [
+    ssl("critical"),
+  ]);
+  await run(db, "security", "ssl_tls", 3, [ssl("critical")]);
+  await run(db, "security", "ssl_tls", 2, [ssl("safe")]); // late
+  const { changes } = await computeChanges(db.asD1(), hour(0));
+  assertEquals(changes.map((c) => [c.previousStatus, c.currentStatus]), [["safe", "critical"]]);
+});

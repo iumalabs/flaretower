@@ -70,3 +70,42 @@ Deno.test("recordRun keeps working on schema 0019, before migration 0020", async
   applyMigration(db, "0020_entity_first_seen.sql");
   assertEquals(db.rows(`SELECT first_seen_at FROM entity_state`), [{ first_seen_at: hour(1) }]);
 });
+
+Deno.test("0020: the rebuild skips entities without state and keeps same-time runs apart", () => {
+  const db = createTestDb({ until: "0019" });
+  const now = Date.now();
+  const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const seen = (runId: string, time: string, status: "safe" | "critical") =>
+    insertFindings(db, "exposure", "hostname", { runId, evaluatedAt: time }, [
+      { hostname: "app.example.com", status },
+    ]);
+  seen("a", at(5), "critical");
+  seen("b", at(5), "safe"); // another run, same millisecond
+  seen("c", at(4), "critical");
+  applyMigration(db, "0019_findings_state_model.sql");
+  // A finding whose state write failed: no entity_state row.
+  insertFindings(db, "exposure", "hostname", { runId: "x", evaluatedAt: at(3) }, [
+    { hostname: "orphan.example.com", status: "warning" },
+  ]);
+  applyMigration(db, "0020_entity_first_seen.sql");
+  assertEquals(
+    db.rows(
+      `SELECT entity_key, from_status, to_status, run_id FROM status_changes ORDER BY changed_at, run_id`,
+    ),
+    [
+      { entity_key: '["app.example.com"]', from_status: null, to_status: "critical", run_id: "a" },
+      {
+        entity_key: '["app.example.com"]',
+        from_status: "critical",
+        to_status: "safe",
+        run_id: "b",
+      },
+      {
+        entity_key: '["app.example.com"]',
+        from_status: "safe",
+        to_status: "critical",
+        run_id: "c",
+      },
+    ],
+  );
+});

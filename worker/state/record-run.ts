@@ -313,7 +313,8 @@ async function attemptRecordRun(
 // A late evaluation (an overlapping run that committed behind a newer one) belongs before changes
 // already logged. Its entity's changes from this run's time on are rebuilt from the findings, as
 // migration 0019 derived them: one row per run (the worse status if listed twice), not_evaluated
-// skipped, a change wherever the status differs from the evaluation before. Only this entity's
+// skipped, a change wherever the status differs from the evaluation before (runs with the same time
+// in run_id order). Only this entity's
 // history after its last evaluation before the late run is read.
 // The earliest sighting, also when a late run saw the entity before the known one.
 const FIRST_SEEN_UPDATE = `, first_seen_at = CASE
@@ -346,6 +347,11 @@ function lateHistoryStatements(
   const idEq = id.map((c) => `${c} = ?`).join(" AND ");
   const idValues = id.map((c) => late.row[c] ?? null);
   const rank = `CASE status WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END`;
+  // Only committed history: findings of a run whose recordRun() wrote its audit_runs row (this run's
+  // row is written earlier in the same batch), or from before the first recorded run (history that
+  // migrations 0019/0020 derived the changes from).
+  const committed = `(run_id IN (SELECT run_id FROM audit_runs)
+    OR evaluated_at < (SELECT MIN(evaluated_at) FROM audit_runs))`;
   return [
     db.prepare(
       `DELETE FROM status_changes
@@ -353,17 +359,17 @@ function lateHistoryStatements(
     ).bind(src, late.entity_key, input.evaluatedAt, late.until, ...guard),
     db.prepare(
       `WITH runs AS (
-         SELECT evaluated_at, MIN(run_id) AS run_id,
+         SELECT evaluated_at, run_id,
            CASE MAX(${rank}) WHEN 2 THEN 'critical' WHEN 1 THEN 'warning' ELSE 'safe' END AS status
          FROM ${source.findingsTable}
-         WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at <= ?
+         WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at <= ? AND ${committed}
            AND evaluated_at >= COALESCE(
              (SELECT MAX(evaluated_at) FROM ${source.findingsTable}
-              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ?), ?)
-         GROUP BY evaluated_at
+              WHERE ${idEq} AND status <> 'not_evaluated' AND evaluated_at < ? AND ${committed}), ?)
+         GROUP BY evaluated_at, run_id
        ), c AS (
          SELECT evaluated_at, run_id, status,
-           LAG(status) OVER (ORDER BY evaluated_at) AS prev
+           LAG(status) OVER (ORDER BY evaluated_at, run_id) AS prev
          FROM runs
        )
        INSERT INTO status_changes (id, source, entity_key, from_status, to_status, changed_at, run_id)
