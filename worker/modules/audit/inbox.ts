@@ -11,6 +11,7 @@ import {
   reasonSubquery,
   type UnavailableSource,
 } from "./sources.ts";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 
 const REASON_UNAVAILABLE = "reason unavailable";
 
@@ -21,6 +22,10 @@ export interface UnifiedAlert {
   entityLabel: string;
   previousStatus: string | null;
   newStatus: string;
+  // specs/029 contracts/api.md: the severity now; an alert escalates in place instead of a second
+  // alert being opened. statusChangedAt is when it last changed (null until it does).
+  currentStatus: string;
+  statusChangedAt: string | null;
   detectedAt: string;
   acknowledgedAt: string | null;
   // specs/027-overview-dashboard-redesign — the finding's own real reason
@@ -35,20 +40,24 @@ interface RawAlertRow {
   entity_label: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
   reason: string | null;
 }
 
 async function queryOneSource(db: D1Database, source: AuditSource): Promise<UnifiedAlert[]> {
-  const { results } = await db.prepare(
+  const { results } = await queryAlertRows<RawAlertRow>(
+    db,
     `SELECT a.id, (${labelSqlExpr(source.alertLabelColumns, "a")}) AS entity_label,
-            a.previous_status, a.new_status, a.detected_at, a.acknowledged_at,
+            a.previous_status, a.new_status, a.current_status, a.status_changed_at,
+            a.detected_at, a.acknowledged_at,
             ${reasonSubquery(source, "a")} AS reason
      FROM ${source.alertsTable} a
      WHERE a.acknowledged_at IS NULL AND a.resolved_at IS NULL
      ORDER BY a.detected_at DESC`,
-  ).all<RawAlertRow>();
+  );
 
   return results.map((r) => ({
     id: r.id,
@@ -57,6 +66,8 @@ async function queryOneSource(db: D1Database, source: AuditSource): Promise<Unif
     entityLabel: r.entity_label,
     previousStatus: r.previous_status,
     newStatus: r.new_status,
+    currentStatus: r.current_status ?? r.new_status,
+    statusChangedAt: r.status_changed_at,
     detectedAt: r.detected_at,
     acknowledgedAt: r.acknowledged_at,
     reason: r.reason ?? REASON_UNAVAILABLE,

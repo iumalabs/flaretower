@@ -1,10 +1,11 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { buildDnsInventory, listDanglingInsights } from "./inventory.ts";
 import { evaluateDnsInventory, isPlatformTargetDomain } from "./evaluate.ts";
-import { diffForDnsAlerts, dnsRecordKey, type OpenAlert, resolveForDnsAlerts } from "./alerts.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
-import type { DnsExposureStatus, ZoneEvaluation } from "./types.ts";
+import type { ZoneEvaluation } from "./types.ts";
+import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 
 interface Env {
   DB: D1Database;
@@ -24,59 +25,6 @@ export const dnsRoutes = new Hono<{ Bindings: Env }>();
 // `records` array it returns, so callers just see `records: []`.
 const EMPTY_ZONE_RECORD_TYPE = "(empty)";
 
-// issue #470 (same class as #465, already fixed for storage/security) — D1
-// read queries can be served by a read replica that lags behind the
-// primary (Cloudflare's documented D1 replication behavior). The reads
-// below run in a fresh Worker invocation every time (the scheduled hourly
-// run, or a manual/account-wide RE-SCAN), so a stale replica means "the
-// most recent run"/"currently open alerts" silently isn't accurate — some
-// OTHER, still-more-recent invocation's write hasn't propagated to
-// whichever replica this read landed on yet. `env.DB.withSession("first-
-// primary")` forces this invocation's first query to hit the primary
-// (which always has every committed write), eliminating that lag for
-// exactly the reads that need it. The batched INSERT/UPDATE statements
-// later in this file are unaffected — D1 writes always go to the primary
-// regardless of session.
-export function previousStatusReader(env: Env): D1DatabaseSession {
-  return env.DB.withSession("first-primary");
-}
-
-// The most recent run's per-record status, read BEFORE the current run is
-// inserted — same pattern as Module 1's getPreviousStatuses, keyed by
-// dnsRecordKey (zone+name+type+content) per data-model.md's note.
-async function getPreviousDnsStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, DnsExposureStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT zone_name, record_name, record_type, content, status FROM dns_findings
-     WHERE run_id = (SELECT run_id FROM dns_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<
-    {
-      zone_name: string;
-      record_name: string;
-      record_type: string;
-      content: string;
-      status: DnsExposureStatus;
-    }
-  >();
-
-  return new Map(
-    rows.map((r) => [dnsRecordKey(r.zone_name, r.record_name, r.record_type, r.content), r.status]),
-  );
-}
-
-// issue #481 — every dns_alerts row still open (unacknowledged,
-// unresolved), read BEFORE the current run so resolveForDnsAlerts
-// (alerts.ts) can decide which of them the run about to be inserted just
-// resolved.
-async function getOpenDnsAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, zone_name AS zoneName, record_name AS recordName, record_type AS recordType
-     FROM dns_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
 // Shared by POST /evaluate (interactive) and the scheduled handler —
 // constitution Principle III.
 export async function runDnsEvaluation(
@@ -87,17 +35,15 @@ export async function runDnsEvaluation(
     runId: string;
     evaluatedAt: string;
     results: ZoneEvaluation[];
+    outcome: RunOutcome | null;
     newAlertCount: number;
     resolvedAlertCount: number;
   }
 > {
   const creds = { accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_API_TOKEN };
-  const reader = previousStatusReader(env);
-  const [zones, danglingInsights, previousStatuses, openAlerts] = await Promise.all([
+  const [zones, danglingInsights] = await Promise.all([
     buildDnsInventory(creds),
     listDanglingInsights(creds),
-    getPreviousDnsStatuses(reader),
-    getOpenDnsAlerts(reader),
   ]);
   const results = evaluateDnsInventory(zones, danglingInsights);
 
@@ -159,40 +105,22 @@ export async function runDnsEvaluation(
     await env.DB.batch(findingStatements);
   }
 
-  const newAlerts = diffForDnsAlerts(results, previousStatuses);
-  const alertStatements = newAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO dns_alerts
-         (id, zone_name, record_name, record_type, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.zoneName,
-      a.recordName,
-      a.recordType,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const resolvedIds = resolveForDnsAlerts(results, openAlerts);
-  const resolveStatements = resolvedIds.map((id) =>
-    env.DB.prepare(`UPDATE dns_alerts SET resolved_at = ? WHERE id = ?`).bind(evaluatedAt, id)
-  );
-
-  const allAlertStatements = [...alertStatements, ...resolveStatements];
-  if (allAlertStatements.length > 0) {
-    await env.DB.batch(allAlertStatements);
-  }
+  // specs/029-findings-state-model: known state and alerts (one per zone + name + type) come from
+  // the shared state module; only evaluated statuses open, escalate or resolve an alert.
+  const { outcome, openedAlertCount, resolvedAlertCount } = await recordRun(env.DB, {
+    module: "dns",
+    trigger,
+    runId,
+    evaluatedAt,
+  });
 
   return {
     runId,
     evaluatedAt,
     results,
-    newAlertCount: newAlerts.length,
-    resolvedAlertCount: resolvedIds.length,
+    outcome,
+    newAlertCount: openedAlertCount,
+    resolvedAlertCount,
   };
 }
 
@@ -364,17 +292,21 @@ interface AlertRow {
   record_type: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
 
 dnsRoutes.get("/alerts", async (c) => {
-  const { results: rows } = await c.env.DB.prepare(
-    `SELECT id, zone_name, record_name, record_type, previous_status, new_status, detected_at, acknowledged_at
+  const { results: rows } = await queryAlertRows<AlertRow>(
+    c.env.DB,
+    `SELECT id, zone_name, record_name, record_type, previous_status, new_status, current_status,
+            status_changed_at, detected_at, acknowledged_at
      FROM dns_alerts
      WHERE acknowledged_at IS NULL AND resolved_at IS NULL
      ORDER BY detected_at DESC`,
-  ).all<AlertRow>();
+  );
 
   return c.json({
     alerts: rows.map((r) => ({
@@ -384,6 +316,8 @@ dnsRoutes.get("/alerts", async (c) => {
       record_type: r.record_type,
       previous_status: r.previous_status,
       new_status: r.new_status,
+      current_status: r.current_status ?? r.new_status,
+      status_changed_at: r.status_changed_at,
       detected_at: r.detected_at,
       acknowledged_at: r.acknowledged_at,
     })),

@@ -38,15 +38,16 @@ Grants or revokes the elevated permission level for a known operator (FR-006). `
 **Response 200**: `{ "sub": "f1b2...", "role": "admin" }`
 
 **Errors**:
+
 - `403` — missing/invalid Access JWT, or the caller isn't `admin`.
 - `400` — `role` is missing or isn't exactly `"member"` or `"admin"`.
 - `404` — `{sub}` doesn't match any known operator.
 
 ## Behavior change: `POST /api/{module}/alerts/.../{id}/acknowledge` (all 7 modules)
 
-No new endpoint and no response-shape change. Adds one check, per FR-007/FR-008/FR-009: the
-request is now rejected with `403` if the calling operator's stored `role` isn't `admin`, before any
-part of the acknowledge logic runs. An already-`admin` operator sees no behavior change at all.
+No new endpoint and no response-shape change. Adds one check, per FR-007/FR-008/FR-009: the request
+is now rejected with `403` if the calling operator's stored `role` isn't `admin`, before any part of
+the acknowledge logic runs. An already-`admin` operator sees no behavior change at all.
 
 ## Not an HTTP contract: operator recognition
 

@@ -22,9 +22,9 @@ module already fetches — no new Cloudflare API call, no new token scope (unlik
 **Storage**: One new D1 migration — adds a nullable `ttl INTEGER` column to the existing
 `dns_findings` table (research.md §1). No new table.
 
-**Testing**: `deno test` for the new pure functions (DMARC policy parse, platform-domain match — both
-trivially unit-testable, Constitution Principle VI); Playwright for the page (zone-tab switching,
-Proxy/TTL columns, DMARC warning, platform-domain label, per-zone empty state).
+**Testing**: `deno test` for the new pure functions (DMARC policy parse, platform-domain match —
+both trivially unit-testable, Constitution Principle VI); Playwright for the page (zone-tab
+switching, Proxy/TTL columns, DMARC warning, platform-domain label, per-zone empty state).
 
 **Target Platform**: Browser SPA + existing `worker/modules/dns/*` backend module (extended, not
 replaced).
@@ -39,26 +39,26 @@ noticeable stall" bar as every other module.
 **Constraints**: MUST NOT fabricate a DMARC finding for a zone with no `_dmarc` record (spec.md Edge
 Cases). MUST NOT add any Cloudflare-mutating or export control (spec.md FR-010).
 
-**Scale/Scope**: One new D1 migration, small additions to 4 existing backend files, one frontend page
-rewrite. No new shared component (research.md §4 — zone-tab UI is DNS-specific, not reused by
+**Scale/Scope**: One new D1 migration, small additions to 4 existing backend files, one frontend
+page rewrite. No new shared component (research.md §4 — zone-tab UI is DNS-specific, not reused by
 specs 014-018 per the design's own per-module layouts).
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-| Principle | Applies? | Assessment |
-| --- | --- | --- |
-| I. Access is the only gate | N/A | No identity/auth code touched. |
-| II. Defense-in-depth JWT validation | Pass | Existing `/api/dns/*` routes, already behind `accessAuth` — unchanged. |
-| III. Single Worker, shared audit logic | Pass | Extends Module 2's existing `runDnsEvaluation`/scheduled-handler entry point in place — no second, parallel evaluation path. |
-| IV. Deno-only local toolchain | Pass | No new dependency. |
-| V. One configuration file | Pass | No new config file class. |
-| VI. Strict TypeScript, test-first, Playwright | Pass (gate for implementation) | DMARC-parse and platform-domain-match are pure functions, tested first; Playwright covers the rewritten page's new states. |
-| VII. Never publicly reachable | Pass | Unaffected. |
-| VIII. Least-privilege secrets | Pass | Zero new token scope (research.md — every new signal is computed from data already fetched). |
-| IX. Every mutation is audited | N/A | No Cloudflare-account mutation in this feature (spec.md FR-010). |
-| X. English-only, Conventional Commits | Pass | Unaffected. |
+| Principle                                     | Applies?                       | Assessment                                                                                                                   |
+| --------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| I. Access is the only gate                    | N/A                            | No identity/auth code touched.                                                                                               |
+| II. Defense-in-depth JWT validation           | Pass                           | Existing `/api/dns/*` routes, already behind `accessAuth` — unchanged.                                                       |
+| III. Single Worker, shared audit logic        | Pass                           | Extends Module 2's existing `runDnsEvaluation`/scheduled-handler entry point in place — no second, parallel evaluation path. |
+| IV. Deno-only local toolchain                 | Pass                           | No new dependency.                                                                                                           |
+| V. One configuration file                     | Pass                           | No new config file class.                                                                                                    |
+| VI. Strict TypeScript, test-first, Playwright | Pass (gate for implementation) | DMARC-parse and platform-domain-match are pure functions, tested first; Playwright covers the rewritten page's new states.   |
+| VII. Never publicly reachable                 | Pass                           | Unaffected.                                                                                                                  |
+| VIII. Least-privilege secrets                 | Pass                           | Zero new token scope (research.md — every new signal is computed from data already fetched).                                 |
+| IX. Every mutation is audited                 | N/A                            | No Cloudflare-account mutation in this feature (spec.md FR-010).                                                             |
+| X. English-only, Conventional Commits         | Pass                           | Unaffected.                                                                                                                  |
 
 No violations requiring the Complexity Tracking table.
 
@@ -92,9 +92,9 @@ tests/unit/dns-evaluate.test.ts   # extended: DMARC + platform-domain cases
 tests/e2e/dns-inventory.spec.ts   # extended: zone tabs, Proxy/TTL, DMARC warning, platform-domain label
 ```
 
-**Structure Decision**: Extends Module 2's existing files in place rather than a new module directory
-— this spec has no new Cloudflare API surface (unlike spec 012), so there's no new backend module to
-create, only existing files to extend.
+**Structure Decision**: Extends Module 2's existing files in place rather than a new module
+directory — this spec has no new Cloudflare API surface (unlike spec 012), so there's no new backend
+module to create, only existing files to extend.
 
 ## Complexity Tracking
 

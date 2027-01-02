@@ -9,8 +9,8 @@
   metrics aren't all-zero).
 - Module 1 (`exposure_findings`) already has at least one completed evaluation run, so the exposure
   rollup column has real data to show.
-- An API token scoped per research.md §4 (adds `Account Analytics Read` and `Audit Logs Read` to this
-  project's existing scope set).
+- An API token scoped per research.md §4 (adds `Account Analytics Read` and `Audit Logs Read` to
+  this project's existing scope set).
 
 ## Scenario 1 — full Workers inventory (User Story 1)
 
@@ -22,10 +22,10 @@ count.
 ## Scenario 2 — real operational metrics (User Story 2)
 
 Each Worker with recent traffic shows non-null `requests_24h`/`errors_24h`/`cpu_p50_ms`; `summary`
-shows account-wide totals and a day-over-day `requests_24h_change_pct`. Temporarily revoke the token's
-Analytics scope and reconfirm: `unavailable` now includes an `"analytics"` entry, every Worker's
-per-row metric fields become `null` (never `0`), and `exposure_status` and inventory fields are
-unaffected.
+shows account-wide totals and a day-over-day `requests_24h_change_pct`. Temporarily revoke the
+token's Analytics scope and reconfirm: `unavailable` now includes an `"analytics"` entry, every
+Worker's per-row metric fields become `null` (never `0`), and `exposure_status` and inventory fields
+are unaffected.
 
 ## Scenario 3 — Workers-scoped recent changes (User Story 3)
 

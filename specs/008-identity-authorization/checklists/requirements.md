@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Identity, Authorization & Audit Data Model
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-11
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-11 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -32,8 +31,8 @@
 ## Notes
 
 - Revised after discussion with the project owner: the original draft's User Story 1 assumed
-  retrofitting `audit_log` writes onto the existing alert-acknowledgment action across all 7
-  modules was closing a gap. It wasn't — `specs/001-workers-access-exposure/data-model.md` already
+  retrofitting `audit_log` writes onto the existing alert-acknowledgment action across all 7 modules
+  was closing a gap. It wasn't — `specs/001-workers-access-exposure/data-model.md` already
   documents, deliberately, that acknowledgment is FlareTower's own internal state change, not a
   Cloudflare account mutation, and is intentionally excluded from `audit_log` per Principle IX's
   literal scope. The owner confirmed keeping that precedent as-is; this spec now builds only the

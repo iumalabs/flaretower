@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Zero Trust / Access
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-07
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-07 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,19 +30,15 @@
 
 ## Notes
 
-- No [NEEDS CLARIFICATION] markers needed. The one genuinely new numeric
-  decision (14-day "expiring soon" threshold for service tokens, FR-007)
-  is recorded directly as a spec-level product decision rather than left
-  open, following the same "make an informed default, document it"
-  approach as every prior module.
-- Explicitly scoped narrower than the constitution's full "groups" item —
-  policies reference groups as a selector, but a standalone group-
-  membership audit is deferred (see Assumptions), consistent with how
-  every prior module shipped its first increment before its full
-  constitution-scope ambition.
-- Deliberately independent of Module 1's exposure inventory (FR-002) even
-  though both modules touch Access applications — Module 1's scope is
-  "does this Worker hostname have Access coverage," this module's scope is
-  "is Access itself, account-wide, configured soundly." An application
-  that never touches a Worker is invisible to Module 1 but must appear
-  here.
+- No [NEEDS CLARIFICATION] markers needed. The one genuinely new numeric decision (14-day "expiring
+  soon" threshold for service tokens, FR-007) is recorded directly as a spec-level product decision
+  rather than left open, following the same "make an informed default, document it" approach as
+  every prior module.
+- Explicitly scoped narrower than the constitution's full "groups" item — policies reference groups
+  as a selector, but a standalone group- membership audit is deferred (see Assumptions), consistent
+  with how every prior module shipped its first increment before its full constitution-scope
+  ambition.
+- Deliberately independent of Module 1's exposure inventory (FR-002) even though both modules touch
+  Access applications — Module 1's scope is "does this Worker hostname have Access coverage," this
+  module's scope is "is Access itself, account-wide, configured soundly." An application that never
+  touches a Worker is invisible to Module 1 but must appear here.

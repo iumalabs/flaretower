@@ -43,8 +43,22 @@ interface UnifiedAlert {
   entity_label: string;
   previous_status: ExposureStatus | null;
   new_status: ExposureStatus;
+  // specs/029: the severity now — an alert escalates in place (absent from older API versions).
+  current_status?: ExposureStatus;
+  // When current_status last changed; null until the alert escalates or de-escalates.
+  status_changed_at?: string | null;
   detected_at: string;
   acknowledged_at: string | null;
+}
+
+// specs/029: the transition that opened the alert, and, if it escalated or de-escalated in place
+// since, its current severity with the time of that change.
+function alertChange(a: UnifiedAlert): string {
+  const opened = `${a.previous_status ?? "(new)"} → ${a.new_status} · ${a.detected_at}`;
+  const current = a.current_status ?? a.new_status;
+  // status_changed_at is set by every change in place, also one back to the opening severity.
+  if (!a.status_changed_at) return opened;
+  return `${opened} · now ${current} since ${a.status_changed_at}`;
 }
 
 // A source whose D1 read rejected outright, distinct from that source
@@ -249,7 +263,7 @@ const ALERT_COLUMNS: (onAcknowledged: (id: string) => void) => FindingsTableColu
       label: "Change",
       render: (a) => (
         <span style={{ fontSize: "var(--text-body-size)", color: "var(--fg-muted)" }}>
-          {a.previous_status ?? "(new)"} → {a.new_status} · {a.detected_at}
+          {alertChange(a)}
         </span>
       ),
     },
@@ -670,7 +684,7 @@ export function AuditInventory(): JSX.Element {
   }
 
   const alertRows: FindingsTableRow<UnifiedAlert>[] | null = data
-    ? data.alerts.map((a) => ({ id: a.id, status: a.new_status, data: a }))
+    ? data.alerts.map((a) => ({ id: a.id, status: a.current_status ?? a.new_status, data: a }))
     : null;
   const changeRows: FindingsTableRow<ChangeEntry>[] | null = changesData
     ? changesData.changes.map((c) => ({
@@ -712,9 +726,7 @@ export function AuditInventory(): JSX.Element {
             title: "An outstanding critical alert needs attention",
             target:
               `${criticalAlert.data.module}/${criticalAlert.data.kind} · ${criticalAlert.data.entity_label}`,
-            description: `${
-              criticalAlert.data.previous_status ?? "(new)"
-            } → ${criticalAlert.data.new_status} · ${criticalAlert.data.detected_at}`,
+            description: alertChange(criticalAlert.data),
           }}
         />
       )}

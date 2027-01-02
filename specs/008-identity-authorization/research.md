@@ -34,20 +34,22 @@ an oversight, matching the precedent Module 7 set for "no new tables needed" (it
 without a full table rebuild, so §3 below resolves how a not-yet-determined IdP is represented
 without violating that constraint.
 
-**Decision**: no new migration file. **Rejected alternative**: adding a `CHECK (role IN ('member',
-'admin'))` constraint via a rebuild-migration — technically nice-to-have defense-in-depth, but
-`role` is only ever written by this feature's own application code (never copied verbatim from
-request input — FR-006's promotion endpoint validates the requested value before writing), so a DB
-constraint would duplicate a check the application layer already must do, for real migration risk
-(SQLite/D1 has no `ALTER TABLE ... ADD CONSTRAINT`; enforcing a `CHECK` on an existing column
-requires recreating the table). Not worth it for this increment.
+**Decision**: no new migration file. **Rejected alternative**: adding a
+`CHECK (role IN ('member',
+'admin'))` constraint via a rebuild-migration — technically nice-to-have
+defense-in-depth, but `role` is only ever written by this feature's own application code (never
+copied verbatim from request input — FR-006's promotion endpoint validates the requested value
+before writing), so a DB constraint would duplicate a check the application layer already must do,
+for real migration risk (SQLite/D1 has no `ALTER TABLE ... ADD CONSTRAINT`; enforcing a `CHECK` on
+an existing column requires recreating the table). Not worth it for this increment.
 
 ## 2. Identity-provider enrichment: `get-identity`, not a JWT claim
 
-Constitution Principle II already anticipates this: *"Richer identity (IdP used, group membership,
-custom claims) MAY be obtained by calling `GET
-https://<team>.cloudflareaccess.com/cdn-cgi/access/get-identity` ... but this call is an enrichment
-step, never a substitute for JWT validation."*
+Constitution Principle II already anticipates this: _"Richer identity (IdP used, group membership,
+custom claims) MAY be obtained by calling
+`GET
+https://<team>.cloudflareaccess.com/cdn-cgi/access/get-identity` ... but this call is an
+enrichment step, never a substitute for JWT validation."_
 
 Confirmed via Cloudflare's own docs (`developers.cloudflare.com/cloudflare-one/identity/...`):
 
@@ -81,12 +83,13 @@ manual Zero Trust configuration step onto every deployer as a hard prerequisite,
 
 1. `SELECT sub, role FROM users WHERE sub = ?`.
 2. If no row: best-effort `get-identity` call (§2); `SELECT COUNT(*) AS n FROM users` to decide
-   `role` (`n === 0` → `'admin'` per FR-005, else `'member'` per FR-004); `INSERT INTO users (sub,
+   `role` (`n === 0` → `'admin'` per FR-005, else `'member'` per FR-004);
+   `INSERT INTO users (sub,
    email, idp, role, created_at, last_seen_at) VALUES (?, ?, ?, ?, datetime('now'),
    datetime('now'))`.
-3. If a row exists: `UPDATE users SET email = ?, last_seen_at = datetime('now') WHERE sub = ?` (email
-   can legitimately change at the IdP and should stay current; `role` is left untouched — only
-   FR-006's promotion path writes it).
+3. If a row exists: `UPDATE users SET email = ?, last_seen_at = datetime('now') WHERE sub = ?`
+   (email can legitimately change at the IdP and should stay current; `role` is left untouched —
+   only FR-006's promotion path writes it).
 4. Either way, attach `{ sub, email, role }` to the request's identity context so downstream route
    handlers can make an authorization decision (FR-007) without a second D1 round-trip.
 
@@ -98,9 +101,9 @@ codebase has consistently favored the clearer, more testable multi-statement for
 (e.g. every module's own findings-then-alerts write is two explicit statements, not one). Kept
 consistent with that precedent.
 
-**Accepted risk**: two operators authenticating for the very first time, concurrently, on a
-fresh deployment could theoretically both observe `COUNT(*) = 0` and both become `'admin'`. Low
-probability (requires two *distinct* identities racing on literally the first-ever request), not
+**Accepted risk**: two operators authenticating for the very first time, concurrently, on a fresh
+deployment could theoretically both observe `COUNT(*) = 0` and both become `'admin'`. Low
+probability (requires two _distinct_ identities racing on literally the first-ever request), not
 harmful if it happens (both end up as legitimate admins on a deployment only the intended operators
 can reach at all, per Access), and consistent with the project's existing risk posture elsewhere
 (e.g. concurrent alert-acknowledge races are similarly unguarded). Not worth adding cross-request
@@ -124,7 +127,8 @@ itself is cross-cutting relative to Modules 1-6:
   (FR-006). `400` on an invalid `role` value, `404` on an unknown `sub`, otherwise updates and
   returns the updated operator summary.
 
-Mounted at `/api/identity`, alongside the existing `/api/{exposure,dns,zero-trust,pages,storage,
+Mounted at `/api/identity`, alongside the existing
+`/api/{exposure,dns,zero-trust,pages,storage,
 security,audit}` mounts in `worker/index.ts`.
 
 ## 6. `audit_log` write-capable mechanism (FR-010) — built, not wired to anything yet
@@ -146,7 +150,7 @@ user-facing in this feature: acknowledging an alert now failing for a non-`admin
 Acceptance Scenario 1), and a `member`-role operator's acknowledge action succeeding once promoted
 (Acceptance Scenario 2/3). Operator recognition (US1) has no UI surface of its own to click through
 — it's exercised by the existing e2e suite's own Access-JWT mocking already hitting `accessAuth` on
-every page load, so no *new* e2e test is needed for US1 itself; a unit test on the upsert logic
+every page load, so no _new_ e2e test is needed for US1 itself; a unit test on the upsert logic
 suffices, matching how User Story 2 in Module 7 (an internal SQL query, no dedicated screen) was
 verified by unit test + a live D1 check rather than a new Playwright spec.
 

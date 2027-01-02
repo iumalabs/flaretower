@@ -7,7 +7,8 @@
 **Input**: Design documents from `/specs/015-pages-dashboard/`
 
 **Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md),
-[data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md), [quickstart.md](./quickstart.md)
+[data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md),
+[quickstart.md](./quickstart.md)
 
 **Tests**: Included and REQUIRED (constitution Principle VI).
 
@@ -99,5 +100,5 @@ user stories).
 - `evaluate.ts` is touched only to pass two new fields through (T007) — its actual
   safe/warning/critical/not_evaluated decision logic is explicitly unchanged; do not "improve" it as
   part of this spec (spec.md FR-003, research.md §3).
-- Run `quickstart.md` in full (T010) before considering Module 015 done — same real-account caveat as
-  every prior module.
+- Run `quickstart.md` in full (T010) before considering Module 015 done — same real-account caveat
+  as every prior module.

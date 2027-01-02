@@ -16,8 +16,8 @@ in a response this module already fetches and parses.
 ## 2. Identity provider name resolution — new API call
 
 **Decision**: A new `GET /accounts/{id}/access/identity_providers` call builds an `id -> name` map,
-used both to humanize a policy's `login_method` rule (e.g. "REQUIRE identity provider · Okta") and to
-populate the table's Identity column (the distinct set of provider names across an application's
+used both to humanize a policy's `login_method` rule (e.g. "REQUIRE identity provider · Okta") and
+to populate the table's Identity column (the distinct set of provider names across an application's
 policies, joined; "— none —" when no policy has a `login_method` rule anywhere; "service token" when
 every policy's rules are `service_token`-only). An id with no match in the map (a deleted provider)
 renders as "unknown provider" (spec.md Edge Cases), never omitted or fabricated.
@@ -54,8 +54,8 @@ real, honestly-obtainable rule-type summary and its real application-reference c
 string, covering: `everyone`, `email_domain`, `email`, `service_token`, `login_method` (via §2's
 id→name map), `ip`/`ip_list`, and `group` (referencing another Access Group's id, resolved to that
 group's name when known). Each policy's `decision` maps to a verb: `allow`→ALLOW, `deny`→DENY,
-`bypass`→ALLOW (bypasses identity entirely — arguably its own verb, but "ALLOW, no identity check" is
-the accurate plain-language read and avoids inventing a fourth verb beyond the three FR-003
+`bypass`→ALLOW (bypasses identity entirely — arguably its own verb, but "ALLOW, no identity check"
+is the accurate plain-language read and avoids inventing a fourth verb beyond the three FR-003
 specifies). Each rule inside a policy's `require` array uses the REQUIRE verb regardless of the
 policy's own decision (an AND-condition, not a grant). Any rule type outside this set renders as a
 generic `"<verb> <raw rule type>"` label (spec.md FR-004) — informative without guessing specifics.
@@ -66,12 +66,13 @@ model every Cloudflare Access rule type that exists — spec.md's own Assumption
 
 ## 5. Persistence
 
-**Decision**: Five new nullable columns on the existing `zt_app_findings` table: `policy_count
-INTEGER`, `covered_hostname_count INTEGER`, `identity_summary TEXT`, `session_duration TEXT`,
-`policy_rules_json TEXT` (the rule-humanizer's structured output, pre-computed at evaluation time and
-serialized — read back as-is by `GET /inventory`, not re-parsed from raw Cloudflare data on every
-request). Access Groups (§3) are NOT persisted — read live, separately, in the same
-`GET /inventory` handler.
+**Decision**: Five new nullable columns on the existing `zt_app_findings` table:
+`policy_count
+INTEGER`, `covered_hostname_count INTEGER`, `identity_summary TEXT`,
+`session_duration TEXT`, `policy_rules_json TEXT` (the rule-humanizer's structured output,
+pre-computed at evaluation time and serialized — read back as-is by `GET /inventory`, not re-parsed
+from raw Cloudflare data on every request). Access Groups (§3) are NOT persisted — read live,
+separately, in the same `GET /inventory` handler.
 
 **Rationale**: These five fields describe the SAME application entity `zt_app_findings` already has
 one row per, from the SAME evaluation run, sourced from data already fetched in §1's single API call

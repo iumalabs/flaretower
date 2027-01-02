@@ -18,8 +18,8 @@ with a smaller account instead of needing hundreds of real resources.
 4. Apply the existing source filter (dashboard/api) — confirm it applies across the full fetched
    set, not just a visible subset.
 
-**1b — under-cap account**: for an account with fewer than 100 events, confirm behavior is
-unchanged from today (all events shown, no new UI clutter).
+**1b — under-cap account**: for an account with fewer than 100 events, confirm behavior is unchanged
+from today (all events shown, no new UI clutter).
 
 **1c — over-cap account** (if reachable): if the account's true event count exceeds
 `AUDIT_LOG_FETCH_CAP`, confirm the UI clearly states the result is capped rather than presenting a
@@ -58,6 +58,7 @@ Repeat for each of Workers, DNS, Storage (all 3 sub-tables), Security, Zero Trus
 ## Known limitation (research.md §5)
 
 Status-filter chips (critical/warning/protected/n/a counts) are hidden on paginated tables — their
-counts would otherwise only reflect the currently-loaded page, which reads as wrong. Re-adding
-true account-wide filter counts is out of scope for this feature (would need a new `GROUP BY
-status` aggregation query per module).
+counts would otherwise only reflect the currently-loaded page, which reads as wrong. Re-adding true
+account-wide filter counts is out of scope for this feature (would need a new `GROUP BY
+status`
+aggregation query per module).

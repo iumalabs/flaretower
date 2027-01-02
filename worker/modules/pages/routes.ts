@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { queryAlertRows } from "../../state/legacy-alerts.ts";
 import { requireRole } from "../../auth/access-jwt.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import { buildPagesInventory } from "./inventory.ts";
@@ -8,25 +9,12 @@ import {
   evaluateDomainAccesses,
   evaluateSubdomainExposures,
 } from "./evaluate.ts";
-import {
-  diffForDeploymentAlerts,
-  diffForDomainAlerts,
-  diffForSubdomainAlerts,
-  domainKey,
-  type DomainOpenAlert,
-  type OpenAlert,
-  resolveForDeploymentAlerts,
-  resolveForDomainAlerts,
-  resolveForSubdomainAlerts,
-} from "./alerts.ts";
+import { recordRun, type RunOutcome } from "../../state/record-run.ts";
 import type {
   DeploymentEvaluation,
-  DeploymentStatus,
   DomainAccessEvaluation,
   DomainEvaluation,
-  DomainStatus,
   SubdomainEvaluation,
-  SubdomainStatus,
 } from "./types.ts";
 
 interface Env {
@@ -35,83 +23,12 @@ interface Env {
   CF_API_TOKEN: string;
 }
 
+// Custom domain names aren't unique account-wide, so domains are keyed by project + domain.
+function domainKey(projectName: string, domainName: string): string {
+  return `${projectName}::${domainName}`;
+}
+
 export const pagesRoutes = new Hono<{ Bindings: Env }>();
-
-// issue #470 (same class as #465, already fixed for storage/security) — D1
-// read queries can be served by a read replica that lags behind the
-// primary (Cloudflare's documented D1 replication behavior). Every read
-// below runs in a fresh Worker invocation every time (the scheduled hourly
-// run, or a manual/account-wide RE-SCAN), so a stale replica means "the
-// most recent run"/"currently open alerts" silently isn't accurate — some
-// OTHER, still-more-recent invocation's write hasn't propagated to
-// whichever replica this read landed on yet. `env.DB.withSession("first-
-// primary")` forces this invocation's first query to hit the primary
-// (which always has every committed write), eliminating that lag for
-// exactly the reads that need it. The batched INSERT/UPDATE statements
-// later in this file are unaffected — D1 writes always go to the primary
-// regardless of session.
-export function previousStatusReader(env: Env): D1DatabaseSession {
-  return env.DB.withSession("first-primary");
-}
-
-// The most recent run's per-entity status, read BEFORE the current run is
-// inserted — same pattern as every prior module.
-async function getPreviousDomainStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, DomainStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT project_name, domain_name, status FROM pages_domain_findings
-     WHERE run_id = (SELECT run_id FROM pages_domain_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ project_name: string; domain_name: string; status: DomainStatus }>();
-  return new Map(rows.map((r) => [domainKey(r.project_name, r.domain_name), r.status]));
-}
-
-async function getPreviousSubdomainStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, SubdomainStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT project_name, status FROM pages_subdomain_findings
-     WHERE run_id = (SELECT run_id FROM pages_subdomain_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ project_name: string; status: SubdomainStatus }>();
-  return new Map(rows.map((r) => [r.project_name, r.status]));
-}
-
-async function getPreviousDeploymentStatuses(
-  reader: D1DatabaseSession,
-): Promise<Map<string, DeploymentStatus>> {
-  const { results: rows } = await reader.prepare(
-    `SELECT project_name, status FROM pages_deployment_findings
-     WHERE run_id = (SELECT run_id FROM pages_deployment_findings ORDER BY evaluated_at DESC LIMIT 1)`,
-  ).all<{ project_name: string; status: DeploymentStatus }>();
-  return new Map(rows.map((r) => [r.project_name, r.status]));
-}
-
-// issue #481 — every alert still open (unacknowledged, unresolved), read
-// BEFORE the current run so resolveFor*Alerts (alerts.ts) can decide which
-// of them the run that's about to be inserted just resolved.
-async function getOpenDomainAlerts(reader: D1DatabaseSession): Promise<DomainOpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, project_name AS projectName, domain_name AS domainName FROM pages_domain_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<DomainOpenAlert>();
-  return results;
-}
-
-async function getOpenSubdomainAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, project_name AS projectName FROM pages_subdomain_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
-
-async function getOpenDeploymentAlerts(reader: D1DatabaseSession): Promise<OpenAlert[]> {
-  const { results } = await reader.prepare(
-    `SELECT id, project_name AS projectName FROM pages_deployment_alerts
-     WHERE acknowledged_at IS NULL AND resolved_at IS NULL`,
-  ).all<OpenAlert>();
-  return results;
-}
 
 // Shared by POST /evaluate (interactive) and the scheduled handler —
 // constitution Principle III.
@@ -126,28 +43,16 @@ export async function runPagesEvaluation(
     domainAccessResults: DomainAccessEvaluation[];
     subdomainResults: SubdomainEvaluation[];
     deploymentResults: DeploymentEvaluation[];
+    outcome: RunOutcome | null;
     newAlertCount: number;
     resolvedAlertCount: number;
   }
 > {
   const creds = { accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_API_TOKEN };
-  const reader = previousStatusReader(env);
   const [
     { projects, accessApplications },
-    previousDomainStatuses,
-    previousSubdomainStatuses,
-    previousDeploymentStatuses,
-    openDomainAlerts,
-    openSubdomainAlerts,
-    openDeploymentAlerts,
   ] = await Promise.all([
     buildPagesInventory(creds),
-    getPreviousDomainStatuses(reader),
-    getPreviousSubdomainStatuses(reader),
-    getPreviousDeploymentStatuses(reader),
-    getOpenDomainAlerts(reader),
-    getOpenSubdomainAlerts(reader),
-    getOpenDeploymentAlerts(reader),
   ]);
 
   const domainResults = evaluateCustomDomains(projects);
@@ -227,91 +132,14 @@ export async function runPagesEvaluation(
     await env.DB.batch(statements);
   }
 
-  const newDomainAlerts = diffForDomainAlerts(domainResults, previousDomainStatuses);
-  const newSubdomainAlerts = diffForSubdomainAlerts(subdomainResults, previousSubdomainStatuses);
-  const newDeploymentAlerts = diffForDeploymentAlerts(
-    deploymentResults,
-    previousDeploymentStatuses,
-  );
-
-  // issue #481 — the ids resolveFor*Alerts (alerts.ts) says just recovered
-  // to safe, turned into one UPDATE statement per id against its own
-  // alerts table.
-  function resolveStatements(table: string, ids: string[]): D1PreparedStatement[] {
-    return ids.map((id) =>
-      env.DB.prepare(`UPDATE ${table} SET resolved_at = ? WHERE id = ?`).bind(evaluatedAt, id)
-    );
-  }
-
-  const resolvedDomainAlertStatements = resolveStatements(
-    "pages_domain_alerts",
-    resolveForDomainAlerts(domainResults, openDomainAlerts),
-  );
-  const resolvedSubdomainAlertStatements = resolveStatements(
-    "pages_subdomain_alerts",
-    resolveForSubdomainAlerts(subdomainResults, openSubdomainAlerts),
-  );
-  const resolvedDeploymentAlertStatements = resolveStatements(
-    "pages_deployment_alerts",
-    resolveForDeploymentAlerts(deploymentResults, openDeploymentAlerts),
-  );
-
-  const domainAlertStatements = newDomainAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO pages_domain_alerts (id, project_name, domain_name, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.projectName,
-      a.domainName,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const subdomainAlertStatements = newSubdomainAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO pages_subdomain_alerts (id, project_name, subdomain, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.projectName,
-      a.subdomain,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const deploymentAlertStatements = newDeploymentAlerts.map((a) =>
-    env.DB.prepare(
-      `INSERT INTO pages_deployment_alerts (id, project_name, deployment_id, previous_status, new_status, run_id, detected_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      a.projectName,
-      a.deploymentId,
-      a.previousStatus,
-      a.newStatus,
-      runId,
-      evaluatedAt,
-    )
-  );
-
-  const alertStatements = [
-    ...domainAlertStatements,
-    ...subdomainAlertStatements,
-    ...deploymentAlertStatements,
-    ...resolvedDomainAlertStatements,
-    ...resolvedSubdomainAlertStatements,
-    ...resolvedDeploymentAlertStatements,
-  ];
-  if (alertStatements.length > 0) {
-    await env.DB.batch(alertStatements);
-  }
+  // specs/029-findings-state-model: known state and alerts come from the shared state module;
+  // only evaluated statuses open, escalate or resolve an alert.
+  const { outcome, openedAlertCount, resolvedAlertCount } = await recordRun(env.DB, {
+    module: "pages",
+    trigger,
+    runId,
+    evaluatedAt,
+  });
 
   return {
     runId,
@@ -320,9 +148,9 @@ export async function runPagesEvaluation(
     domainAccessResults,
     subdomainResults,
     deploymentResults,
-    newAlertCount: newDomainAlerts.length + newSubdomainAlerts.length + newDeploymentAlerts.length,
-    resolvedAlertCount: resolvedDomainAlertStatements.length +
-      resolvedSubdomainAlertStatements.length + resolvedDeploymentAlertStatements.length,
+    outcome,
+    newAlertCount: openedAlertCount,
+    resolvedAlertCount,
   };
 }
 
@@ -545,6 +373,8 @@ interface DomainAlertRow {
   domain_name: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -555,6 +385,8 @@ interface SubdomainAlertRow {
   subdomain: string;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -565,6 +397,8 @@ interface DeploymentAlertRow {
   deployment_id: string | null;
   previous_status: string | null;
   new_status: string;
+  current_status: string | null;
+  status_changed_at: string | null;
   detected_at: string;
   acknowledged_at: string | null;
 }
@@ -575,18 +409,21 @@ interface DeploymentAlertRow {
 pagesRoutes.get("/alerts", async (c) => {
   const [{ results: domainRows }, { results: subdomainRows }, { results: deploymentRows }] =
     await Promise.all([
-      c.env.DB.prepare(
-        `SELECT id, project_name, domain_name, previous_status, new_status, detected_at, acknowledged_at
+      queryAlertRows<DomainAlertRow>(
+        c.env.DB,
+        `SELECT id, project_name, domain_name, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_domain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<DomainAlertRow>(),
-      c.env.DB.prepare(
-        `SELECT id, project_name, subdomain, previous_status, new_status, detected_at, acknowledged_at
+      ),
+      queryAlertRows<SubdomainAlertRow>(
+        c.env.DB,
+        `SELECT id, project_name, subdomain, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_subdomain_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<SubdomainAlertRow>(),
-      c.env.DB.prepare(
-        `SELECT id, project_name, deployment_id, previous_status, new_status, detected_at, acknowledged_at
+      ),
+      queryAlertRows<DeploymentAlertRow>(
+        c.env.DB,
+        `SELECT id, project_name, deployment_id, previous_status, new_status, current_status, status_changed_at, detected_at, acknowledged_at
          FROM pages_deployment_alerts WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY detected_at DESC`,
-      ).all<DeploymentAlertRow>(),
+      ),
     ]);
 
   return c.json({
@@ -598,6 +435,8 @@ pagesRoutes.get("/alerts", async (c) => {
         domain_name: r.domain_name,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -608,6 +447,8 @@ pagesRoutes.get("/alerts", async (c) => {
         subdomain: r.subdomain,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),
@@ -618,6 +459,8 @@ pagesRoutes.get("/alerts", async (c) => {
         deployment_id: r.deployment_id,
         previous_status: r.previous_status,
         new_status: r.new_status,
+        current_status: r.current_status ?? r.new_status,
+        status_changed_at: r.status_changed_at,
         detected_at: r.detected_at,
         acknowledged_at: r.acknowledged_at,
       })),

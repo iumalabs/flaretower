@@ -12,9 +12,9 @@ this repo already relies on).
 
 1. Open Workers, click a Worker row (pick one with more than one hostname and a mixed status, e.g.
    one CRITICAL + one PROTECTED route).
-2. Confirm the detail page shows every one of that Worker's routes, each with its own status badge
-   — matching what Exposure inventory shows for the same Worker's hostnames today (cross-check the
-   two pages side by side).
+2. Confirm the detail page shows every one of that Worker's routes, each with its own status badge —
+   matching what Exposure inventory shows for the same Worker's hostnames today (cross-check the two
+   pages side by side).
 3. Click "back" (or equivalent); confirm the Workers table shows the same page/sort/filter state it
    had before the click-through, not reset to page 1/default sort.
 
@@ -33,17 +33,16 @@ this repo already relies on).
    `wrangler deploy`, or via the Cloudflare dashboard) and wait for it to appear in Cloudflare's
    Audit Logs (may take a minute).
 2. Reload the detail page; confirm the change appears in "recent changes," scoped to this Worker —
-   cross-check against a *different* Worker's detail page to confirm that Worker's own list doesn't
+   cross-check against a _different_ Worker's detail page to confirm that Worker's own list doesn't
    show the same entry.
-3. Open the detail page for a Worker with no recent changes; confirm an explicit "no recent
-   changes" message, not a blank section.
+3. Open the detail page for a Worker with no recent changes; confirm an explicit "no recent changes"
+   message, not a blank section.
 
 ## Scenario 4 — Edge cases
 
 1. Open the detail page for a Worker with zero HTTP routes (a queue-consumer-only Worker, if the
-   test account has one — or check via `GET /api/exposure/inventory` for a Worker whose
-   `hostnames` array is empty). Confirm an explicit "exposure does not apply" state, not an empty
-   table.
+   test account has one — or check via `GET /api/exposure/inventory` for a Worker whose `hostnames`
+   array is empty). Confirm an explicit "exposure does not apply" state, not an empty table.
 2. Manually hit `GET /api/workers/does-not-exist/detail`. Confirm `404` with the documented error
    body (contracts/api.md), and that the frontend renders an explicit not-found state rather than a
    blank page or crash.

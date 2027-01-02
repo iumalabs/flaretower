@@ -1,7 +1,7 @@
 # Quickstart: Audit Operator Role Changes
 
-Manual validation guide once implemented. This feature touches only D1 (no Cloudflare API calls),
-so — unlike most other modules' quickstart guides — every scenario here is fully runnable locally
+Manual validation guide once implemented. This feature touches only D1 (no Cloudflare API calls), so
+— unlike most other modules' quickstart guides — every scenario here is fully runnable locally
 against `wrangler dev`'s local D1, with no real Cloudflare account dependency at all.
 
 ## Prerequisites
@@ -29,8 +29,8 @@ against `wrangler dev`'s local D1, with no real Cloudflare account dependency at
 1. Immediately after Scenario 1, call `POST /api/identity/users/<member-sub>/role` again with body
    `{"role": "member"}`.
 2. Query `audit_log` again. **Expect**: two rows now exist for this target operator — the original
-   from Scenario 1 (`member` → `admin`) is untouched, and a new second row records `admin` → `member`
-   with its own, later `created_at`.
+   from Scenario 1 (`member` → `admin`) is untouched, and a new second row records `admin` →
+   `member` with its own, later `created_at`.
 
 ## Scenario 3 — A role change for a non-existent operator produces no record (Acceptance Scenario 3)
 

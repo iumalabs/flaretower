@@ -37,20 +37,21 @@ for the "warning"/"safe" cases) — no new matching logic, just also returning w
 
 ### Worker detail
 
-Assembled per request by `GET /api/workers/:worker_name/detail` (new route, `worker/modules/
+Assembled per request by `GET /api/workers/:worker_name/detail` (new route,
+`worker/modules/
 workers-dashboard/routes.ts` or a new `detail.ts` in that module):
 
-| Field           | Source                                                                                                        |
-| --------------- | -------------------------------------------------------------------------------------------------------------- |
-| `worker_name`   | route param, echoed back                                                                                        |
-| `environment`   | `classify.ts`'s `classifyEnvironment()` on this Worker's hostname kinds (same call `buildWorkersDashboard()` makes) |
-| `routes`        | `exposure_findings` latest run, `WHERE worker_name = ?` (research.md §1) — see Route entry below                |
-| `recent_changes`| `fetchAccountAuditLog()` (7-day window) filtered to this Worker's own hostnames (research.md §3)                |
-| `cloudflare_url`| assembled from `CF_ACCOUNT_ID` + `worker_name` (research.md §4) — no fetch                                      |
-| `unavailable`   | per-source failures — `exposure` (routes query itself, unlikely but symmetric with every other module), `policy` (the `zt_app_findings` join), `recent_changes` (the Cloudflare Audit Logs API call) |
+| Field            | Source                                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker_name`    | route param, echoed back                                                                                                                                                                             |
+| `environment`    | `classify.ts`'s `classifyEnvironment()` on this Worker's hostname kinds (same call `buildWorkersDashboard()` makes)                                                                                  |
+| `routes`         | `exposure_findings` latest run, `WHERE worker_name = ?` (research.md §1) — see Route entry below                                                                                                     |
+| `recent_changes` | `fetchAccountAuditLog()` (7-day window) filtered to this Worker's own hostnames (research.md §3)                                                                                                     |
+| `cloudflare_url` | assembled from `CF_ACCOUNT_ID` + `worker_name` (research.md §4) — no fetch                                                                                                                           |
+| `unavailable`    | per-source failures — `exposure` (routes query itself, unlikely but symmetric with every other module), `policy` (the `zt_app_findings` join), `recent_changes` (the Cloudflare Audit Logs API call) |
 
-Not-found (FR-008): if `worker_name` has zero rows (not even the no-hostnames marker) in the
-latest exposure run, the route returns `404` with `{ error: "worker not found in latest evaluation run" }`.
+Not-found (FR-008): if `worker_name` has zero rows (not even the no-hostnames marker) in the latest
+exposure run, the route returns `404` with `{ error: "worker not found in latest evaluation run" }`.
 
 ### Route entry
 
@@ -78,10 +79,10 @@ latest `zt_app_findings` run `WHERE app_id IN (...)` once (not once per route) �
 two modules aren't atomic with each other) falls back to `policy: null` with the route's own
 `reason` text still shown, rather than erroring the whole page.
 
-The `NO_HOSTNAMES_MARKER_HOSTNAME` marker row (research.md §1) is filtered out of `routes[]`
-exactly as `GET /inventory` already does — an empty `routes: []` with the marker present means
-FR-007's "exposure doesn't apply" case; distinguished from FR-008's not-found case by whether the
-Worker had *any* row (marker or real) in the latest run at all.
+The `NO_HOSTNAMES_MARKER_HOSTNAME` marker row (research.md §1) is filtered out of `routes[]` exactly
+as `GET /inventory` already does — an empty `routes: []` with the marker present means FR-007's
+"exposure doesn't apply" case; distinguished from FR-008's not-found case by whether the Worker had
+_any_ row (marker or real) in the latest run at all.
 
 ### Scoped change entry
 
@@ -109,9 +110,9 @@ existing `recent-changes-unavailable` pattern `WorkersDashboardPage.tsx` already
 
 ## Frontend navigation state (research.md §5)
 
-`App.tsx` gains a `selectedWorker: string | null` state slice alongside the existing `page`
-state, and lifts `WorkersDashboardPage`'s `page`/`sortKey`/`sortDir` up the same way (props instead
-of local `useState`) so navigating to a Worker's detail and back preserves them (FR-011). Clicking
-a Workers-table row sets `selectedWorker` and switches `page` to a new `"worker-detail"` entry (or
+`App.tsx` gains a `selectedWorker: string | null` state slice alongside the existing `page` state,
+and lifts `WorkersDashboardPage`'s `page`/`sortKey`/`sortDir` up the same way (props instead of
+local `useState`) so navigating to a Worker's detail and back preserves them (FR-011). Clicking a
+Workers-table row sets `selectedWorker` and switches `page` to a new `"worker-detail"` entry (or
 equivalent) whose `render()` reads `selectedWorker`; a "back" affordance on the detail page clears
 `selectedWorker` and restores `page` to `"workers"`.

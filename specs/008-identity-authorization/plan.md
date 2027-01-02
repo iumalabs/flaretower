@@ -6,8 +6,8 @@
 
 ## Summary
 
-Wires the constitution-mandated `users` and `audit_log` baseline tables into actual behavior for
-the first time. `accessAuth` now upserts an operator record on every request (creating it, with
+Wires the constitution-mandated `users` and `audit_log` baseline tables into actual behavior for the
+first time. `accessAuth` now upserts an operator record on every request (creating it, with
 best-effort IdP enrichment and first-user auto-elevation, on first sight; refreshing
 `last_seen_at`/`email` on every return visit) and resolves the operator's FlareTower-native `role`
 into the request's identity context. A new `requireRole("admin")` guard gates the one existing
@@ -38,23 +38,23 @@ operator's acknowledge attempt now failing, and succeeding once promoted)
 write per authenticated request (research.md §3), acceptable at FlareTower's expected scale (a
 handful of internal operators)
 
-**Constraints**: No new Cloudflare API token scopes (research.md §8); `get-identity` enrichment
-call must never block or fail authentication (research.md §2)
+**Constraints**: No new Cloudflare API token scopes (research.md §8); `get-identity` enrichment call
+must never block or fail authentication (research.md §2)
 
 **Scale/Scope**: A handful of operators per deployment (self-hosted internal tool) — two new
 endpoints, one new cross-cutting module, a behavior change to 7 existing endpoints
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design._
 
 - **I. Access Is the Only Gate**: PASS. No IdP code is added. The `get-identity` call is the exact
   enrichment mechanism Principle II itself names — not a new identity system, not a substitute for
   JWT validation.
 - **II. Defense-in-Depth JWT Validation, Fail Closed**: PASS. JWT validation in `accessAuth` is
   unchanged; the operator upsert and `get-identity` enrichment run strictly after successful
-  validation, and a `get-identity` failure never affects the authentication decision
-  (research.md §2).
+  validation, and a `get-identity` failure never affects the authentication decision (research.md
+  §2).
 - **III. Single Worker, Shared Audit Logic**: N/A. This feature adds no scheduled/interactive
   evaluation logic — it has no Cloudflare API inventory to evaluate, so there is nothing for a
   `scheduled` handler to run (same N/A posture Module 7's own read-only endpoints have for anything
@@ -68,7 +68,7 @@ endpoints, one new cross-cutting module, a behavior change to 7 existing endpoin
 - **VIII. Least-Privilege Secrets, Never in Config or UI**: PASS. No new secret, no new token scope
   — `get-identity` authenticates via the already-validated Access JWT/cookie, not the Cloudflare API
   token.
-- **IX. Every Mutation Is Audited Before It Counts**: PASS, by construction — this feature *is* the
+- **IX. Every Mutation Is Audited Before It Counts**: PASS, by construction — this feature _is_ the
   infrastructure Principle IX requires, built ahead of the first Cloudflare-mutating action that
   will need it (FR-010). Alert acknowledgment stays correctly out of `audit_log`'s scope, per the
   precedent already documented in Module 1 and confirmed with the project owner (spec.md
@@ -137,4 +137,4 @@ existing acknowledge routes. No new top-level directories, no new build tooling.
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is intentionally empty.*
+_No Constitution Check violations — this section is intentionally empty._

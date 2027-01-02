@@ -33,5 +33,5 @@ applied. `unavailable: true` means the underlying Cloudflare API call rejected o
 is `[]` in that case, never a fabricated list. A successful call with genuinely zero matching
 entries returns `unavailable: false, entries: []`.
 
-No new write endpoints — this feature is entirely read-only (spec.md FR-007). The source filter
-and JSONL export are both client-side-only (research.md §2/§5) and have no server-side contract.
+No new write endpoints — this feature is entirely read-only (spec.md FR-007). The source filter and
+JSONL export are both client-side-only (research.md §2/§5) and have no server-side contract.

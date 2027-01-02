@@ -7,15 +7,16 @@
 ## Summary
 
 Closes GitHub issue #420 as a presentation-only fix (research.md — the underlying Workers dashboard
-data was already correct). `FindingsTable` gains a small, backward-compatible `statusPosition?:
-"left" | "right"` prop (default `"left"`, every existing caller unaffected) instead of a third
-bespoke table component, since Workers' columns already fit `FindingsTable`'s existing model
-(research.md §1). One tiny backend addition — `AccountSummary.totalRouteCount`, a pure sum over data
-already in memory (research.md §2) — powers the new header subtitle; everything else (search,
-environment filter, CPU P99 context, the recent-activity control) is frontend-only, reusing data
-this page already fetches. Two of GitHub issue #420's four claims (the Recent changes panel being
-unspecced / mis-cased) were verified incorrect against the current codebase before drafting and are
-explicitly left untouched (research.md §6).
+data was already correct). `FindingsTable` gains a small, backward-compatible
+`statusPosition?:
+"left" | "right"` prop (default `"left"`, every existing caller unaffected)
+instead of a third bespoke table component, since Workers' columns already fit `FindingsTable`'s
+existing model (research.md §1). One tiny backend addition — `AccountSummary.totalRouteCount`, a
+pure sum over data already in memory (research.md §2) — powers the new header subtitle; everything
+else (search, environment filter, CPU P99 context, the recent-activity control) is frontend-only,
+reusing data this page already fetches. Two of GitHub issue #420's four claims (the Recent changes
+panel being unspecced / mis-cased) were verified incorrect against the current codebase before
+drafting and are explicitly left untouched (research.md §6).
 
 ## Technical Context
 
@@ -41,12 +42,12 @@ aggregation logic beyond the one additive summary field (FR-010). MUST NOT intro
 Cloudflare-mutating capability (FR-011) — every new control is read-only/navigational.
 
 **Scale/Scope**: 1 shared-component prop addition (`FindingsTable`), 1 backend field addition
-(`AccountSummary.totalRouteCount`), 1 page rebuild (header toolbar + column reorder +
-CPU P99 context on `WorkersDashboardPage.tsx`), 1 extended e2e spec file.
+(`AccountSummary.totalRouteCount`), 1 page rebuild (header toolbar + column reorder + CPU P99
+context on `WorkersDashboardPage.tsx`), 1 extended e2e spec file.
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 - **Principle I/II (Access-only auth, JWT validation)**: No change — reuses the already-gated
   `GET /api/workers/dashboard` route as-is, no new route, no new auth logic. PASS.
@@ -88,9 +89,9 @@ specs/026-workers-inventory-layout/
 └── tasks.md              # Phase 2 output (/speckit-tasks command - NOT created by /speckit-plan)
 ```
 
-No `contracts/` directory — the one backend change (`AccountSummary.totalRouteCount`) is an
-additive field on an existing, already-documented response shape, not a new endpoint or a breaking
-contract change.
+No `contracts/` directory — the one backend change (`AccountSummary.totalRouteCount`) is an additive
+field on an existing, already-documented response shape, not a new endpoint or a breaking contract
+change.
 
 ### Source Code (repository root)
 
@@ -121,4 +122,4 @@ existing model.
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

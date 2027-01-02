@@ -24,6 +24,19 @@ export interface AuditSource {
   alertsTable: string;
   findingIdentityColumns: string[];
   alertLabelColumns: string[];
+  // specs/029-findings-state-model (data-model.md "Alert tables"): the columns that identify one
+  // alert's entity — at most one open alert per value (partial unique index, migration 0019).
+  // Equal to findingIdentityColumns except DNS, whose alerts stay per zone + name + type while its
+  // findings are per record content.
+  alertKeyColumns: string[];
+  // Every entity column of the alert table, copied from the finding row when an alert opens. Each
+  // exists with the same name in findingsTable.
+  alertColumns: string[];
+}
+
+// "module/kind", the `source` value of the entity_state and status_changes tables.
+export function sourceId(source: AuditSource): string {
+  return `${source.module}/${source.kind}`;
 }
 
 export const AUDIT_SOURCES: readonly AuditSource[] = [
@@ -34,6 +47,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "exposure_alerts",
     findingIdentityColumns: ["hostname"],
     alertLabelColumns: ["hostname"],
+    alertKeyColumns: ["hostname"],
+    alertColumns: ["hostname"],
   },
   {
     module: "dns",
@@ -42,6 +57,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "dns_alerts",
     findingIdentityColumns: ["zone_name", "record_name", "record_type", "content"],
     alertLabelColumns: ["zone_name", "record_name", "record_type"],
+    alertKeyColumns: ["zone_name", "record_name", "record_type"],
+    alertColumns: ["zone_name", "record_name", "record_type"],
   },
   {
     module: "zero-trust",
@@ -50,6 +67,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "zt_app_alerts",
     findingIdentityColumns: ["app_id"],
     alertLabelColumns: ["app_domain"],
+    alertKeyColumns: ["app_id"],
+    alertColumns: ["app_id", "app_domain"],
   },
   {
     module: "zero-trust",
@@ -58,6 +77,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "zt_token_alerts",
     findingIdentityColumns: ["token_id"],
     alertLabelColumns: ["token_name"],
+    alertKeyColumns: ["token_id"],
+    alertColumns: ["token_id", "token_name"],
   },
   {
     module: "pages",
@@ -66,6 +87,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "pages_domain_alerts",
     findingIdentityColumns: ["project_name", "domain_name"],
     alertLabelColumns: ["project_name", "domain_name"],
+    alertKeyColumns: ["project_name", "domain_name"],
+    alertColumns: ["project_name", "domain_name"],
   },
   {
     module: "pages",
@@ -74,6 +97,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "pages_subdomain_alerts",
     findingIdentityColumns: ["project_name"],
     alertLabelColumns: ["subdomain"],
+    alertKeyColumns: ["project_name"],
+    alertColumns: ["project_name", "subdomain"],
   },
   {
     module: "pages",
@@ -82,6 +107,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "pages_deployment_alerts",
     findingIdentityColumns: ["project_name"],
     alertLabelColumns: ["project_name"],
+    alertKeyColumns: ["project_name"],
+    alertColumns: ["project_name", "deployment_id"],
   },
   {
     module: "storage",
@@ -90,6 +117,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "r2_bucket_alerts",
     findingIdentityColumns: ["bucket_name"],
     alertLabelColumns: ["bucket_name"],
+    alertKeyColumns: ["bucket_name"],
+    alertColumns: ["bucket_name"],
   },
   {
     module: "storage",
@@ -98,6 +127,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "kv_namespace_alerts",
     findingIdentityColumns: ["namespace_id"],
     alertLabelColumns: ["title"],
+    alertKeyColumns: ["namespace_id"],
+    alertColumns: ["namespace_id", "title"],
   },
   {
     module: "storage",
@@ -106,6 +137,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "d1_database_alerts",
     findingIdentityColumns: ["database_uuid"],
     alertLabelColumns: ["name"],
+    alertKeyColumns: ["database_uuid"],
+    alertColumns: ["database_uuid", "name"],
   },
   {
     module: "security",
@@ -114,6 +147,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "ssl_tls_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   {
     module: "security",
@@ -122,6 +157,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "dnssec_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   {
     module: "security",
@@ -130,6 +167,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "waf_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   {
     module: "security",
@@ -138,6 +177,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "rate_limiting_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   // The 3 checks 0013_security_findings_add_bot_https_min_tls.sql (specs
   // 017) added after this registry's original 14 entries were written —
@@ -152,6 +193,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "bot_fight_mode_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   {
     module: "security",
@@ -160,6 +203,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "always_https_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
   {
     module: "security",
@@ -168,6 +213,8 @@ export const AUDIT_SOURCES: readonly AuditSource[] = [
     alertsTable: "min_tls_alerts",
     findingIdentityColumns: ["zone_id"],
     alertLabelColumns: ["zone_name"],
+    alertKeyColumns: ["zone_id"],
+    alertColumns: ["zone_id", "zone_name"],
   },
 ];
 
@@ -205,19 +252,26 @@ export function labelSqlExpr(columns: string[], tablePrefix?: string): string {
 
 // specs/027-overview-dashboard-redesign — a correlated subquery (not a
 // JOIN) linking an alert row to its originating finding row's `reason`:
-// same run_id, plus equality on every one of the source's
-// alertLabelColumns (guaranteed present on both tables, unlike
+// same run (see below), plus equality on every one of the source's
+// alertKeyColumns (guaranteed present on both tables, unlike
 // findingIdentityColumns — e.g. DNS's `content` column exists only on
 // dns_findings, not dns_alerts). A subquery + LIMIT 1, rather than a
 // LEFT JOIN, deliberately avoids fanning an alert row out into duplicates
-// if alertLabelColumns alone isn't a unique key within that run (DNS: two
+// if alertKeyColumns alone isn't a unique key within that run (DNS: two
 // records can share zone_name/record_name/record_type with different
 // content) — at most one reason per alert either way, never a
 // multiplied row count.
 export function reasonSubquery(source: AuditSource, alertAlias: string): string {
-  const equalities = source.alertLabelColumns
+  // specs/029: matched on the stable alert key (a label such as a token name can change), from the
+  // run that set the alert's current severity (status_changed_at) or opened it. Within that run, a
+  // finding with the alert's current severity wins — a DNS key can have records of several
+  // statuses. Both times are a run's evaluated_at (indexed, migration 0018).
+  const equalities = source.alertKeyColumns
     .map((c) => `f.${c} = ${alertAlias}.${c}`)
     .join(" AND ");
   return `(SELECT f.reason FROM ${source.findingsTable} f
-            WHERE f.run_id = ${alertAlias}.run_id AND ${equalities} LIMIT 1)`;
+            WHERE f.evaluated_at = COALESCE(${alertAlias}.status_changed_at, ${alertAlias}.detected_at)
+              AND ${equalities}
+            ORDER BY f.status = COALESCE(${alertAlias}.current_status, ${alertAlias}.new_status) DESC
+            LIMIT 1)`;
 }

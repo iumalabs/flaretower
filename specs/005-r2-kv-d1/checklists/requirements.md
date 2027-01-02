@@ -1,8 +1,7 @@
 # Specification Quality Checklist: R2 / KV / D1
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-08
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-08 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,9 +30,7 @@
 
 ## Notes
 
-- All items pass. No [NEEDS CLARIFICATION] markers were needed — R2's
-  exposure check reuses Module 1/4's existing hostname-coverage and
-  policy-openness logic, and KV/D1's "unused resource" framing follows
-  directly from what Cloudflare's API actually exposes for those two
-  primitives (no direct public-reachability signal exists for either,
-  unlike R2).
+- All items pass. No [NEEDS CLARIFICATION] markers were needed — R2's exposure check reuses Module
+  1/4's existing hostname-coverage and policy-openness logic, and KV/D1's "unused resource" framing
+  follows directly from what Cloudflare's API actually exposes for those two primitives (no direct
+  public-reachability signal exists for either, unlike R2).

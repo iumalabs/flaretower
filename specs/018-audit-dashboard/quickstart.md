@@ -2,8 +2,8 @@
 
 **Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13
 
-Manual validation against a real Cloudflare account (real-account dependency — same caveat as
-every prior module's equivalent task; left unchecked in `tasks.md` until run).
+Manual validation against a real Cloudflare account (real-account dependency — same caveat as every
+prior module's equivalent task; left unchecked in `tasks.md` until run).
 
 ## Prerequisites
 
@@ -17,8 +17,8 @@ every prior module's equivalent task; left unchecked in `tasks.md` until run).
 1. Open the Audit & Drift page.
 2. Confirm the Audit log panel shows real entries from the last 7 days with accurate
    time/actor/action/target values.
-3. Confirm an entry resulting from a real config change (e.g. the dashboard-made zone-setting
-   change above) shows a real result summary reflecting the before/after values.
+3. Confirm an entry resulting from a real config change (e.g. the dashboard-made zone-setting change
+   above) shows a real result summary reflecting the before/after values.
 
 ## Scenario 2 — Source filter (User Story 2)
 

@@ -57,7 +57,7 @@ const ALERT_SORT: Record<string, (a: UnifiedAlert) => string | number> = {
   // (ALERT_COLUMNS only makes "entity" clickable), so there's no user-facing
   // direction-icon mismatch to worry about.
   detected: (a) => -Date.parse(a.detectedAt),
-  severity: (a) => severityRank(a.newStatus),
+  severity: (a) => severityRank(a.currentStatus),
 };
 
 function alertJson(a: UnifiedAlert) {
@@ -68,6 +68,8 @@ function alertJson(a: UnifiedAlert) {
     entity_label: a.entityLabel,
     previous_status: a.previousStatus,
     new_status: a.newStatus,
+    current_status: a.currentStatus,
+    status_changed_at: a.statusChangedAt,
     detected_at: a.detectedAt,
     acknowledged_at: a.acknowledgedAt,
     reason: a.reason,
@@ -84,7 +86,7 @@ auditRoutes.get("/alerts", async (c) => {
   // detectedAt DESC by queryUnifiedAlerts(), so this picks the most
   // recently detected critical alert, matching the pre-pagination
   // frontend's own `alertRows.find(...)` behavior exactly.
-  const criticalAlert = alerts.find((a) => a.newStatus === "critical") ?? null;
+  const criticalAlert = alerts.find((a) => a.currentStatus === "critical") ?? null;
 
   let paged: { items: UnifiedAlert[]; pagination: PaginationEnvelope };
   try {

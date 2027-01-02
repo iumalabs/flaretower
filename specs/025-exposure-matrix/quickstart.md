@@ -13,8 +13,8 @@ Manual validation once implemented — run `deno task dev`, log in via Access, o
    present" state for any type a Worker doesn't have.
 3. Confirm the rightmost column is the Worker's overall status, and confirm an access-coverage
    summary is shown per row.
-4. Confirm a Worker with two hostnames of the same kind (e.g. two custom domains) shows one summarized
-   cell (worst status + count), not two separate rows and not a dropped hostname.
+4. Confirm a Worker with two hostnames of the same kind (e.g. two custom domains) shows one
+   summarized cell (worst status + count), not two separate rows and not a dropped hostname.
 
 ## Scenario 2 — Row-expand detail (User Story 2)
 

@@ -1,8 +1,7 @@
 # Specification Quality Checklist: List Pagination
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-14
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-14 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -13,10 +12,9 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain — resolved: module dashboards paginate
-      server-side (FR-010); the Audit log's backend follows Cloudflare's own cursor
-      upfront up to a safe cap (FR-011), with the cap surfaced explicitly, never
-      silently (FR-012)
+- [x] No [NEEDS CLARIFICATION] markers remain — resolved: module dashboards paginate server-side
+      (FR-010); the Audit log's backend follows Cloudflare's own cursor upfront up to a safe cap
+      (FR-011), with the cap surfaced explicitly, never silently (FR-012)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -35,6 +33,5 @@
 
 ## Notes
 
-- Both pending clarifications resolved via user decision on 2026-08-14 (server-side
-  pagination for module dashboards; backend-follows-cursor-upfront for the Audit log).
-  Ready for `/speckit-plan`.
+- Both pending clarifications resolved via user decision on 2026-08-14 (server-side pagination for
+  module dashboards; backend-follows-cursor-upfront for the Audit log). Ready for `/speckit-plan`.

@@ -2,8 +2,8 @@
 
 **Feature**: [spec.md](../spec.md) | **Date**: 2026-08-08
 
-Mirrors every prior module's contract shape. All endpoints under
-`/api/storage/*`, gated by the same cross-cutting Access JWT middleware.
+Mirrors every prior module's contract shape. All endpoints under `/api/storage/*`, gated by the same
+cross-cutting Access JWT middleware.
 
 ## `GET /api/storage/inventory`
 
@@ -39,9 +39,8 @@ Mirrors every prior module's contract shape. All endpoints under
 }
 ```
 
-**Errors**: `403` (missing/invalid Access JWT); partial results with
-`status: "not_evaluated"` on affected items rather than a blanket
-failure.
+**Errors**: `403` (missing/invalid Access JWT); partial results with `status: "not_evaluated"` on
+affected items rather than a blanket failure.
 
 ## `POST /api/storage/evaluate`
 
@@ -87,22 +86,19 @@ failure.
 }
 ```
 
-A `kind` discriminator (`bucket` | `kv_namespace` | `d1_database`)
-distinguishes the three alert types in the merged response — the three
-underlying tables are combined at the API layer, not in the database,
-same pattern as Modules 3 and 4's equivalent merges.
+A `kind` discriminator (`bucket` | `kv_namespace` | `d1_database`) distinguishes the three alert
+types in the merged response — the three underlying tables are combined at the API layer, not in the
+database, same pattern as Modules 3 and 4's equivalent merges.
 
 ## `POST /api/storage/alerts/{kind}/{id}/acknowledge`
 
-`{kind}` is `bucket`, `kv_namespace`, or `d1_database`, routing to the
-matching table. Same idempotent/404 semantics as every prior module's
-equivalent endpoint. Not written to `audit_log` (not a Cloudflare account
-mutation).
+`{kind}` is `bucket`, `kv_namespace`, or `d1_database`, routing to the matching table. Same
+idempotent/404 semantics as every prior module's equivalent endpoint. Not written to `audit_log`
+(not a Cloudflare account mutation).
 
 **Response 200**: `{ "id": "01JSTORAGEALERT1...", "acknowledged_at": "2026-08-08T14:05:00Z" }`
 
 ## Scheduled entry point
 
-Not an HTTP contract — joins the existing shared `scheduled` handler,
-alongside Modules 1-4's independent evaluations (constitution
-Principle III).
+Not an HTTP contract — joins the existing shared `scheduled` handler, alongside Modules 1-4's
+independent evaluations (constitution Principle III).

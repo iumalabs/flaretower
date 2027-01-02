@@ -49,13 +49,13 @@ evaluate-then-read pair.
 }
 ```
 
-**`unavailable`**: array of `{ "source": "analytics" | "audit_log" | "exposure", "error": string }` —
-present and non-empty when one of the three underlying sources couldn't be read; the other two still
-populate normally (spec.md FR-007's degradation rule extended to the whole endpoint, not just a single
-Worker's row). A Worker whose own analytics figures specifically failed still appears in `workers[]`
-with `requests_24h`/`errors_24h`/`cpu_p50_ms` as `null`, distinct from the whole-source failure this
-array reports.
+**`unavailable`**: array of `{ "source": "analytics" | "audit_log" | "exposure", "error": string }`
+— present and non-empty when one of the three underlying sources couldn't be read; the other two
+still populate normally (spec.md FR-007's degradation rule extended to the whole endpoint, not just
+a single Worker's row). A Worker whose own analytics figures specifically failed still appears in
+`workers[]` with `requests_24h`/`errors_24h`/`cpu_p50_ms` as `null`, distinct from the whole-source
+failure this array reports.
 
-**Errors**: standard Access-gate 401/403 (unchanged from every other route); no other endpoint-specific
-error responses — a partial upstream failure degrades via `unavailable`/`null` fields, never a 5xx for
-the whole endpoint, so the page can still render whatever data succeeded.
+**Errors**: standard Access-gate 401/403 (unchanged from every other route); no other
+endpoint-specific error responses — a partial upstream failure degrades via `unavailable`/`null`
+fields, never a 5xx for the whole endpoint, so the page can still render whatever data succeeded.

@@ -7,16 +7,15 @@
 **Status**: Draft
 
 **Input**: User description: "Workers module operational dashboard — replaces the generic
-exposure-findings table currently used for the Workers/Exposure module with a bespoke,
-purpose-built inventory page, per the updated design source (§08 'Workers' of FlareTower's design
-package, added since the package was last synced to this repo). Sidebar nav splits the current
-merged 'Workers & Access' entry into separate 'Workers' and 'Exposure' items. New page shows
-per-Worker operational metrics (requests, errors, CPU) alongside the existing exposure status, plus
-account-wide aggregate metric cards and a Workers-scoped recent-changes panel. Mutating actions
-(deploy, disable, attach) shown in the design are out of scope, matching every other module's
-read-only precedent."
+exposure-findings table currently used for the Workers/Exposure module with a bespoke, purpose-built
+inventory page, per the updated design source (§08 'Workers' of FlareTower's design package, added
+since the package was last synced to this repo). Sidebar nav splits the current merged 'Workers &
+Access' entry into separate 'Workers' and 'Exposure' items. New page shows per-Worker operational
+metrics (requests, errors, CPU) alongside the existing exposure status, plus account-wide aggregate
+metric cards and a Workers-scoped recent-changes panel. Mutating actions (deploy, disable, attach)
+shown in the design are out of scope, matching every other module's read-only precedent."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - See every Worker's operational shape in one inventory (Priority: P1)
 
@@ -31,18 +30,18 @@ with the Cloudflare dashboard. A dedicated inventory answers "what do I have run
 which is a prerequisite for every other story in this spec.
 
 **Independent Test**: Can be fully tested by connecting FlareTower to an account with multiple
-deployed Workers across production and preview environments and confirming every one appears
-exactly once, with accurate environment, route count, last-deploy time, and exposure status —
-delivers value even before any request/error/CPU metric is added.
+deployed Workers across production and preview environments and confirming every one appears exactly
+once, with accurate environment, route count, last-deploy time, and exposure status — delivers value
+even before any request/error/CPU metric is added.
 
 **Acceptance Scenarios**:
 
 1. **Given** an account with Workers deployed to both production and preview environments, **When**
    the operator opens the Workers page, **Then** every deployed Worker appears exactly once, labeled
    with its environment.
-2. **Given** a Worker already flagged critical/warning/protected/not-evaluated by the Exposure module,
-   **When** the operator views that Worker's row on the Workers page, **Then** the same status
-   appears, unchanged from the Exposure page's own evaluation.
+2. **Given** a Worker already flagged critical/warning/protected/not-evaluated by the Exposure
+   module, **When** the operator views that Worker's row on the Workers page, **Then** the same
+   status appears, unchanged from the Exposure page's own evaluation.
 3. **Given** the operator has not yet reached the Workers page, **When** they look at the sidebar,
    **Then** "Workers" and "Exposure" appear as two separate, independently navigable items (no
    longer merged into one).
@@ -53,8 +52,8 @@ delivers value even before any request/error/CPU metric is added.
 
 An operator viewing the Workers page sees, for each Worker, its request count, error count, and CPU
 time over the trailing 24 hours, and sees the same figures aggregated across the whole account in a
-row of summary metrics at the top of the page (total deployed, total requests with a
-day-over-day change, account-wide error rate, and a CPU percentile figure).
+row of summary metrics at the top of the page (total deployed, total requests with a day-over-day
+change, account-wide error rate, and a CPU percentile figure).
 
 **Why this priority**: Exposure status alone doesn't tell an operator which Workers are actually
 busy, erroring, or close to a resource limit — this is the "is anything on fire" signal the page's
@@ -120,9 +119,10 @@ appear in this page's panel, in reverse-chronological order.
   evaluation run)? Its exposure column MUST show the same "not evaluated" treatment the Exposure
   page itself already uses, not a fabricated status.
 - What happens when the account has Workers across more than two environments (not just
-  production/preview)? Every environment present MUST be shown; the page MUST NOT assume exactly two.
+  production/preview)? Every environment present MUST be shown; the page MUST NOT assume exactly
+  two.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -157,14 +157,14 @@ appear in this page's panel, in reverse-chronological order.
 
 ### Key Entities
 
-- **Worker inventory row**: one deployed Worker script — name, environment, route count,
-  last-deploy time, request/error/CPU figures (or "not available"), exposure status.
+- **Worker inventory row**: one deployed Worker script — name, environment, route count, last-deploy
+  time, request/error/CPU figures (or "not available"), exposure status.
 - **Account-wide Workers summary**: aggregate figures shown in the page's metric-card row — total
   deployed, total requests (with day-over-day comparison), error rate, CPU percentile.
 - **Workers-scoped activity entry**: a filtered view of this project's existing activity/audit
   record, limited to entries relevant to Workers.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
@@ -181,18 +181,18 @@ appear in this page's panel, in reverse-chronological order.
 ## Assumptions
 
 - Cloudflare's account-scoped analytics data can be queried per Worker script for request count,
-  error count, and CPU time over a trailing 24-hour window, and for the prior 24-hour window (for the
-  day-over-day comparison) — this is treated as a working assumption to be confirmed during planning
-  research; if a specific figure the design shows turns out not to be obtainable within this
-  project's existing read-only token scope, planning MUST document a reduced-scope fallback (e.g.
-  omitting the day-over-day comparison) rather than fabricating a value.
+  error count, and CPU time over a trailing 24-hour window, and for the prior 24-hour window (for
+  the day-over-day comparison) — this is treated as a working assumption to be confirmed during
+  planning research; if a specific figure the design shows turns out not to be obtainable within
+  this project's existing read-only token scope, planning MUST document a reduced-scope fallback
+  (e.g. omitting the day-over-day comparison) rather than fabricating a value.
 - "Deployed Worker" means a Worker script currently present in the account's Workers script list,
   consistent with how the existing Exposure module already enumerates Workers.
 - The Workers-scoped recent-changes panel reads Cloudflare's own account change history, filtered to
   Workers-relevant entries — treated as a working assumption that this data is obtainable within a
   read-only token scope, to be confirmed during planning research. This is a new integration this
-  spec introduces (not a reuse of Module 7/8's existing derived digest, see User Story 3); Module 018
-  (Audit dashboard) is expected to need the same underlying data and should reuse this spec's
+  spec introduces (not a reuse of Module 7/8's existing derived digest, see User Story 3); Module
+  018 (Audit dashboard) is expected to need the same underlying data and should reuse this spec's
   implementation rather than duplicating it, once both exist.
 - CPU time is shown as a percentile figure (e.g. P50 per-row, P99 in the account-wide summary),
   matching the design source's own distinction between the per-row and summary figures.

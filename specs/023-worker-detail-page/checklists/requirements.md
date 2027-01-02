@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Worker Detail Page
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-16
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-16 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,11 +30,10 @@
 
 ## Notes
 
-- Scope is deliberately narrow: read-only drill-down composing data already computed
-  elsewhere (Workers, Exposure, Zero Trust, Audit modules) — no new evaluation logic.
-  Write-action buttons from the design mockup (disable subdomain, attach policy,
-  re-scan) are explicitly out of scope per the Assumptions section, not a
-  [NEEDS CLARIFICATION] marker — no mutation endpoints for these exist anywhere in
-  the app today, and the read/write posture split is consistent with every other
+- Scope is deliberately narrow: read-only drill-down composing data already computed elsewhere
+  (Workers, Exposure, Zero Trust, Audit modules) — no new evaluation logic. Write-action buttons
+  from the design mockup (disable subdomain, attach policy, re-scan) are explicitly out of scope per
+  the Assumptions section, not a [NEEDS CLARIFICATION] marker — no mutation endpoints for these
+  exist anywhere in the app today, and the read/write posture split is consistent with every other
   module dashboard, so this is a reasonable default rather than an open question.
 - All items pass; ready for `/speckit-plan`.

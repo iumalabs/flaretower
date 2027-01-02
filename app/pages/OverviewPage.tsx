@@ -44,6 +44,8 @@ interface UnifiedAlert {
   entity_label: string;
   previous_status: ExposureStatus | null;
   new_status: ExposureStatus;
+  // specs/029: the severity now — an alert escalates in place (absent from older API versions).
+  current_status?: ExposureStatus;
   detected_at: string;
   acknowledged_at: string | null;
   reason: string;
@@ -219,7 +221,7 @@ function FindingRow(
 ): JSX.Element {
   const [pending, setPending] = useState(false);
   const [ackError, setAckError] = useState<string | null>(null);
-  const critical = alert.new_status === "critical";
+  const critical = (alert.current_status ?? alert.new_status) === "critical";
 
   async function handleAcknowledge() {
     setPending(true);
@@ -248,7 +250,7 @@ function FindingRow(
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: 1 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <ExposureStatusBadge status={alert.new_status} />
+          <ExposureStatusBadge status={alert.current_status ?? alert.new_status} />
           <span
             style={{
               fontFamily: "var(--font-mono)",

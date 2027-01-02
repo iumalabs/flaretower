@@ -1,34 +1,35 @@
 # Phase 1 Data Model: Storage Dashboard
 
-**Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13 | **Research**: [research.md](./research.md)
+**Feature**: [spec.md](./spec.md) | **Date**: 2026-08-13 | **Research**:
+[research.md](./research.md)
 
 **Numbering note**: this spec's migration is named `0012_...` even though `0010` is the highest
-migration visible on this branch at the time of writing — spec 015 (Pages Dashboard)'s still-open
-PR already claims `0011`. Naming this one `0012` up front avoids a numbering collision once both
-merge to `main` in sequence (research.md §5).
+migration visible on this branch at the time of writing — spec 015 (Pages Dashboard)'s still-open PR
+already claims `0011`. Naming this one `0012` up front avoids a numbering collision once both merge
+to `main` in sequence (research.md §5).
 
 ## `r2_bucket_findings` (existing table, extended)
 
 New nullable columns:
 
-| Column               | Type | Meaning                                                                 |
-|-----------------------|------|--------------------------------------------------------------------------|
-| `custom_domain`       | TEXT | First enabled custom domain, or `NULL` if none (research.md §3)          |
-| `bound_to_workers`    | TEXT | JSON array of deployed Worker script names whose bindings reference this bucket (research.md §2) |
+| Column             | Type | Meaning                                                                                          |
+| ------------------ | ---- | ------------------------------------------------------------------------------------------------ |
+| `custom_domain`    | TEXT | First enabled custom domain, or `NULL` if none (research.md §3)                                  |
+| `bound_to_workers` | TEXT | JSON array of deployed Worker script names whose bindings reference this bucket (research.md §2) |
 
 ## `kv_namespace_findings` (existing table, extended)
 
-| Column               | Type | Meaning                                                                 |
-|-----------------------|------|--------------------------------------------------------------------------|
-| `bound_to_workers`    | TEXT | JSON array of deployed Worker script names whose bindings reference this namespace |
+| Column             | Type | Meaning                                                                            |
+| ------------------ | ---- | ---------------------------------------------------------------------------------- |
+| `bound_to_workers` | TEXT | JSON array of deployed Worker script names whose bindings reference this namespace |
 
 ## `d1_database_findings` (existing table, extended)
 
-| Column               | Type    | Meaning                                                              |
-|-----------------------|---------|------------------------------------------------------------------------|
-| `bound_to_workers`    | TEXT    | JSON array of deployed Worker script names whose bindings reference this database |
-| `num_tables`          | INTEGER | Table count from the D1 detail endpoint, `NULL` if the detail fetch failed (research.md §1) |
-| `file_size`           | INTEGER | On-disk size in bytes from the D1 detail endpoint, `NULL` if the detail fetch failed |
+| Column             | Type    | Meaning                                                                                     |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------- |
+| `bound_to_workers` | TEXT    | JSON array of deployed Worker script names whose bindings reference this database           |
+| `num_tables`       | INTEGER | Table count from the D1 detail endpoint, `NULL` if the detail fetch failed (research.md §1) |
+| `file_size`        | INTEGER | On-disk size in bytes from the D1 detail endpoint, `NULL` if the detail fetch failed        |
 
 All 6 new columns are nullable — existing rows predating this migration have no value, matching
 every prior spec's precedent for additive findings-table columns.
@@ -49,8 +50,8 @@ every prior spec's precedent for additive findings-table columns.
   alongside the existing `Set<string>` fields — additive, existing fields untouched:
   - `kvNamespaceBoundTo: Map<string, string[]>` (namespace id → Worker names)
   - `d1DatabaseBoundTo: Map<string, string[]>` (database uuid → Worker names)
-  - `r2BucketBoundTo: Map<string, string[]>` (bucket name → Worker names — R2 bindings key by
-    name, not id; research.md §2)
+  - `r2BucketBoundTo: Map<string, string[]>` (bucket name → Worker names — R2 bindings key by name,
+    not id; research.md §2)
 
 ## Pure derivation helpers (`worker/modules/storage/routes.ts`)
 

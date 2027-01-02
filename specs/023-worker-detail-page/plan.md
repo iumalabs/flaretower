@@ -7,17 +7,17 @@
 ## Summary
 
 A new `GET /api/workers/:worker_name/detail` endpoint composes three modules' already-persisted
-findings for one Worker — its routes/hostnames and their exposure status (`exposure_findings`,
-same shape `GET /api/exposure/inventory` already returns, narrowed by `worker_name`), the plain-
-language Access policy covering each route (a join against `zt_app_findings`'s already-humanized
+findings for one Worker — its routes/hostnames and their exposure status (`exposure_findings`, same
+shape `GET /api/exposure/inventory` already returns, narrowed by `worker_name`), the plain- language
+Access policy covering each route (a join against `zt_app_findings`'s already-humanized
 `policy_rules_json`, made possible by one new structured column, `covering_app_ids`, replacing a
-fragile plan to parse Access application IDs back out of a human-readable reason string), and
-recent changes scoped to this Worker (`fetchAccountAuditLog()`, the same live Cloudflare Audit
-Logs call and 7-day window the Workers dashboard's own "Recent changes" panel already makes,
-filtered to a narrower hostname set). No new evaluation logic — this is read-only composition, per
-spec.md's Assumptions. A new `WorkerDetailPage.tsx`, reached by clicking a row in the existing
-Workers dashboard table, renders it; `App.tsx` lifts the Workers dashboard's page/sort/filter state
-up one level so returning from the detail page preserves it (FR-011).
+fragile plan to parse Access application IDs back out of a human-readable reason string), and recent
+changes scoped to this Worker (`fetchAccountAuditLog()`, the same live Cloudflare Audit Logs call
+and 7-day window the Workers dashboard's own "Recent changes" panel already makes, filtered to a
+narrower hostname set). No new evaluation logic — this is read-only composition, per spec.md's
+Assumptions. A new `WorkerDetailPage.tsx`, reached by clicking a row in the existing Workers
+dashboard table, renders it; `App.tsx` lifts the Workers dashboard's page/sort/filter state up one
+level so returning from the detail page preserves it (FR-011).
 
 ## Technical Context
 
@@ -38,29 +38,29 @@ added.
 **Testing**: `deno test` for the new detail-composition logic (`tests/unit/` — a new
 `workers-detail.test.ts` or extending `workers-dashboard-routes.test.ts`, covering the not-found
 case, the zero-routes case, the policy-join including the "app_id absent from latest ZT run"
-degradation, and the unavailable-source cases) and `evaluateHostname()`'s new `coveringAppIds`
-field (extends `tests/unit/` wherever `evaluate.ts` is already covered). Playwright: a new
+degradation, and the unavailable-source cases) and `evaluateHostname()`'s new `coveringAppIds` field
+(extends `tests/unit/` wherever `evaluate.ts` is already covered). Playwright: a new
 `tests/e2e/worker-detail.spec.ts` covering all three user stories plus the edge cases
 (quickstart.md), and an extension to the existing Workers dashboard e2e spec for the
 row-click-through and state-preservation-on-return behavior (FR-011).
 
-**Target Platform**: Cloudflare Workers (interactive `GET` route only — no scheduled-handler
-change; the one live Cloudflare API call this endpoint makes, `fetchAccountAuditLog()`, is the
-same call two other interactive-only routes already make).
+**Target Platform**: Cloudflare Workers (interactive `GET` route only — no scheduled-handler change;
+the one live Cloudflare API call this endpoint makes, `fetchAccountAuditLog()`, is the same call two
+other interactive-only routes already make).
 
 **Project Type**: Web application (existing structure, unchanged).
 
-**Performance Goals**: N/A beyond spec.md SC-001–SC-004 (qualitative). The `zt_app_findings` join
-is a single `WHERE app_id IN (...)` query regardless of route count (data-model.md) — not N+1.
+**Performance Goals**: N/A beyond spec.md SC-001–SC-004 (qualitative). The `zt_app_findings` join is
+a single `WHERE app_id IN (...)` query regardless of route count (data-model.md) — not N+1.
 
 **Constraints**: Must not introduce any Cloudflare-state-mutating action (spec.md Assumptions,
 FR-010) — this endpoint and page are `GET`-only, no `POST`. Must not duplicate exposure or Access
-evaluation logic (Principle III) — every status/policy value shown is read from the latest
-persisted run of the module that already owns that evaluation, never recomputed here.
+evaluation logic (Principle III) — every status/policy value shown is read from the latest persisted
+run of the module that already owns that evaluation, never recomputed here.
 
 **Scale/Scope**: 1 migration, 1 new backend route + composition function, 2 small extensions
-(`evaluate.ts`'s `coveringAppIds`, `filterWorkersRelevant`'s hostname-set parameter generalized),
-1 new frontend page, 1 `App.tsx` navigation/state-lifting change.
+(`evaluate.ts`'s `coveringAppIds`, `filterWorkersRelevant`'s hostname-set parameter generalized), 1
+new frontend page, 1 `App.tsx` navigation/state-lifting change.
 
 ## Constitution Check
 
@@ -70,17 +70,17 @@ _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
   same JWT middleware as every other `/api/*` route. PASS.
 - **Principle III (single Worker, shared audit logic)**: The new endpoint introduces no new
   evaluation — it reads the latest run of two existing evaluation pipelines (exposure, zero-trust)
-  and reuses `fetchAccountAuditLog()` as-is. `evaluateHostname()`'s one addition
-  (`coveringAppIds`) is populated from data that function already computes internally in every
-  branch, not a new decision. PASS.
+  and reuses `fetchAccountAuditLog()` as-is. `evaluateHostname()`'s one addition (`coveringAppIds`)
+  is populated from data that function already computes internally in every branch, not a new
+  decision. PASS.
 - **Principle IV/V (Deno-only, one config file)**: No new tooling/dependency/config file. PASS.
 - **Principle VI (strict TypeScript, test-first, Playwright)**: Unit tests for the new
-  composition/join logic and `evaluateHostname()`'s extended return shape land before/alongside
-  the route change; a new Playwright spec covers the full user-facing flow including edge cases.
-  PASS.
+  composition/join logic and `evaluateHostname()`'s extended return shape land before/alongside the
+  route change; a new Playwright spec covers the full user-facing flow including edge cases. PASS.
 - **Principle VII (never publicly reachable)**: Unaffected. PASS.
-- **Principle VIII (least-privilege secrets)**: No new secret, no new scope — `fetchAccountAuditLog()`
-  already uses the existing `CF_API_TOKEN`'s Audit Logs scope (granted for spec 012/018).
+- **Principle VIII (least-privilege secrets)**: No new secret, no new scope —
+  `fetchAccountAuditLog()` already uses the existing `CF_API_TOKEN`'s Audit Logs scope (granted for
+  spec 012/018).
 - **Principle IX (every mutation audited)**: N/A — this feature has no mutation. FR-010 makes this
   an explicit requirement, not just an absence: no button on this page may call a Cloudflare-
   mutating endpoint. PASS.
@@ -88,9 +88,9 @@ _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 No violations. Proceeding to Phase 0.
 
-**Post-design re-check** (after research.md/data-model.md/quickstart.md): research.md §3 corrected
-a mismatch in the original feature description (it named `computeChanges()`/`queryUnifiedAlerts()`
-as the recent-changes source; the actually-matching, mockup-consistent source is
+**Post-design re-check** (after research.md/data-model.md/quickstart.md): research.md §3 corrected a
+mismatch in the original feature description (it named `computeChanges()`/`queryUnifiedAlerts()` as
+the recent-changes source; the actually-matching, mockup-consistent source is
 `fetchAccountAuditLog()`) — a correction that simplifies the design (one existing function reused
 as-is, no new D1-side filtering-by-hostname-set logic needed on the status-transition digest) rather
 than adding complexity. No new violations. Still PASS.

@@ -6,23 +6,22 @@
 
 ## Summary
 
-Add an "Audit log" panel to the existing Audit & Drift page showing real Cloudflare account
-activity from the last 7 days, reusing `worker/modules/workers-dashboard/audit-log.ts`'s
-`fetchAccountAuditLog()` completely unmodified (built in spec 012 specifically for this reuse —
-no new Cloudflare API call, no new token scope). Adds a source filter limited to the 2 real values
-Cloudflare's API returns (dashboard/api) and a client-side JSONL export. The existing Unified
-alerts inbox, What changed, and Account-wide posture summary sections are untouched.
+Add an "Audit log" panel to the existing Audit & Drift page showing real Cloudflare account activity
+from the last 7 days, reusing `worker/modules/workers-dashboard/audit-log.ts`'s
+`fetchAccountAuditLog()` completely unmodified (built in spec 012 specifically for this reuse — no
+new Cloudflare API call, no new token scope). Adds a source filter limited to the 2 real values
+Cloudflare's API returns (dashboard/api) and a client-side JSONL export. The existing Unified alerts
+inbox, What changed, and Account-wide posture summary sections are untouched.
 
 ## Technical Context
 
 **Language/Version**: TypeScript (strict), Deno 2.9+
 
-**Primary Dependencies**: Hono (Worker routing), React (SPA), Cloudflare Workers bindings, Deno
-test runner, Playwright (`npm:@playwright/test` via Deno)
+**Primary Dependencies**: Hono (Worker routing), React (SPA), Cloudflare Workers bindings, Deno test
+runner, Playwright (`npm:@playwright/test` via Deno)
 
 **Storage**: None new — this feature is entirely live-fetched, not persisted (mirrors Workers
-Dashboard's own Recent Changes panel and spec 014's Access Groups panel precedent). No D1
-migration.
+Dashboard's own Recent Changes panel and spec 014's Access Groups panel precedent). No D1 migration.
 
 **Testing**: `deno test` for unit tests (`worker/modules/audit/*.ts`), Playwright for
 `app/pages/AuditInventory.tsx`'s user-facing flow
@@ -42,17 +41,16 @@ source filter; (3) a client-side JSONL export
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 - **Principle I/II (Access-only auth, JWT validation)**: No change — reuses the existing
   `/api/audit/*` routes already behind the same JWT middleware. PASS.
-- **Principle III (single Worker, shared audit logic)**: This feature is a live-fetched read
-  panel, not an evaluation with a scheduled/interactive split — no divergent path to keep in sync.
-  N/A.
+- **Principle III (single Worker, shared audit logic)**: This feature is a live-fetched read panel,
+  not an evaluation with a scheduled/interactive split — no divergent path to keep in sync. N/A.
 - **Principle IV/V (Deno-only, one config file)**: No new tooling, no new config file. PASS.
-- **Principle VI (strict TypeScript, test-first, Playwright)**: Unit tests for the new route and
-  the client-side filter/export helpers land before/alongside the implementation; Playwright
-  coverage extends `tests/e2e/audit-inventory.spec.ts`. PASS.
+- **Principle VI (strict TypeScript, test-first, Playwright)**: Unit tests for the new route and the
+  client-side filter/export helpers land before/alongside the implementation; Playwright coverage
+  extends `tests/e2e/audit-inventory.spec.ts`. PASS.
 - **Principle VII (never publicly reachable)**: Unaffected. PASS.
 - **Principle VIII (least-privilege secrets)**: No new Cloudflare API token scope —
   `fetchAccountAuditLog()` already uses the `Audit Logs Read` scope granted in spec 012 (README's
@@ -96,9 +94,9 @@ tests/e2e/
 
 **Structure Decision**: Single Cloudflare Worker + React SPA (existing project structure,
 unchanged). This feature touches only `worker/modules/audit/routes.ts` and
-`app/pages/AuditInventory.tsx` plus their tests — no new top-level directories, no new module
-files (the fetch logic it needs already exists in `workers-dashboard/audit-log.ts`).
+`app/pages/AuditInventory.tsx` plus their tests — no new top-level directories, no new module files
+(the fetch logic it needs already exists in `workers-dashboard/audit-log.ts`).
 
 ## Complexity Tracking
 
-*No Constitution Check violations — this section is not applicable.*
+_No Constitution Check violations — this section is not applicable._

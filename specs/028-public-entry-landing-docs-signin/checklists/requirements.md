@@ -1,8 +1,7 @@
 # Specification Quality Checklist: Public Landing, Documentation & Sign-In Entry
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-08-25
-**Feature**: [spec.md](../spec.md)
+**Created**: 2026-08-25 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 
@@ -31,12 +30,12 @@
 
 ## Notes
 
-- FR-006 states a *behavioral prohibition* (no OIDC/OAuth client implementation) rather
-  than a technology choice — kept as a functional requirement, not an implementation
-  detail, because it is a testable, user-observable constraint (what the transitional
-  loading state may and may not display) directly mandated by this project's constitution
-  (Principles I & II), not an incidental technical preference.
-- "Sign out" for the existing authenticated app shell is explicitly out of scope (see
-  Assumptions) rather than a gap — flagged for whoever picks up implementation planning to
-  confirm this boundary still holds.
+- FR-006 states a _behavioral prohibition_ (no OIDC/OAuth client implementation) rather than a
+  technology choice — kept as a functional requirement, not an implementation detail, because it is
+  a testable, user-observable constraint (what the transitional loading state may and may not
+  display) directly mandated by this project's constitution (Principles I & II), not an incidental
+  technical preference.
+- "Sign out" for the existing authenticated app shell is explicitly out of scope (see Assumptions)
+  rather than a gap — flagged for whoever picks up implementation planning to confirm this boundary
+  still holds.
 - All items pass; no spec updates required before `/speckit-plan`.

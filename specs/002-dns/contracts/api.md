@@ -4,8 +4,8 @@
 
 Mirrors Module 1's contract shape
 ([`specs/001-workers-access-exposure/contracts/api.md`](../../001-workers-access-exposure/contracts/api.md)).
-All endpoints under `/api/dns/*`, gated by the same cross-cutting Access
-JWT middleware (constitution Principle II) — not repeated per-route here.
+All endpoints under `/api/dns/*`, gated by the same cross-cutting Access JWT middleware
+(constitution Principle II) — not repeated per-route here.
 
 ## `GET /api/dns/inventory`
 
@@ -45,14 +45,13 @@ Returns the latest evaluated state of every zone's records.
 }
 ```
 
-**Errors**: `403` (missing/invalid Access JWT); partial results with
-`status: "not_evaluated"` on affected records/zones rather than a blanket
-failure, same as Module 1.
+**Errors**: `403` (missing/invalid Access JWT); partial results with `status: "not_evaluated"` on
+affected records/zones rather than a blanket failure, same as Module 1.
 
 ## `POST /api/dns/evaluate`
 
-Triggers an on-demand evaluation run. Same shared module the `scheduled`
-handler uses (constitution Principle III).
+Triggers an on-demand evaluation run. Same shared module the `scheduled` handler uses (constitution
+Principle III).
 
 **Response 202**: `{ "run_id": "01JDNSXYZ..." }`
 
@@ -81,13 +80,12 @@ Returns unacknowledged alerts.
 
 ## `POST /api/dns/alerts/{id}/acknowledge`
 
-Same semantics as Module 1's equivalent endpoint (idempotent, 404 if
-missing, not written to `audit_log` — not a Cloudflare account mutation).
+Same semantics as Module 1's equivalent endpoint (idempotent, 404 if missing, not written to
+`audit_log` — not a Cloudflare account mutation).
 
 **Response 200**: `{ "id": "01JDNSALERTXYZ...", "acknowledged_at": "2026-08-07T14:05:00Z" }`
 
 ## Scheduled entry point
 
-Not an HTTP contract — the `scheduled` handler calls the identical shared
-evaluation module `POST /api/dns/evaluate` does, per constitution Principle
-III, same as Module 1.
+Not an HTTP contract — the `scheduled` handler calls the identical shared evaluation module
+`POST /api/dns/evaluate` does, per constitution Principle III, same as Module 1.

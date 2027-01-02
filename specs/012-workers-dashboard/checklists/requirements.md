@@ -34,5 +34,5 @@
   question (whether Cloudflare's analytics API can supply every figure the design shows, including
   the day-over-day request comparison) is recorded as an Assumption rather than a clarification
   question, since it doesn't change the feature's scope from the user's perspective and is properly
-  a Phase 0 research task for `/speckit-plan`, with an explicit reduced-scope fallback instruction if
-  research finds a gap.
+  a Phase 0 research task for `/speckit-plan`, with an explicit reduced-scope fallback instruction
+  if research finds a gap.

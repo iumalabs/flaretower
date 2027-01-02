@@ -7,12 +7,14 @@
 // registry for a full spec cycle). The length assertion below exists
 // specifically to catch a repeat of that: a new migration adding
 // finding/alert tables without a matching registry entry.
-import { assertEquals, assertExists } from "@std/assert";
+import { assert, assertEquals, assertExists } from "@std/assert";
 import {
   AUDIT_SOURCES,
   findAuditSource,
   labelSqlExpr,
+  sourceId,
 } from "../../worker/modules/audit/sources.ts";
+import { createTestDb } from "./helpers/sqlite-d1.ts";
 
 Deno.test("AUDIT_SOURCES - has exactly 17 entries, each a unique module/kind pair", () => {
   assertEquals(AUDIT_SOURCES.length, 17);
@@ -48,4 +50,37 @@ Deno.test("labelSqlExpr - multiple columns join with a middle-dot separator", ()
     labelSqlExpr(["zone_name", "record_name"]),
     "zone_name || ' · ' || record_name",
   );
+});
+
+// specs/029-findings-state-model: the shared state module builds alert SQL from these lists, so
+// every column must exist in both tables of the pair, and the alert key must be part of what an
+// alert stores.
+Deno.test("AUDIT_SOURCES: alert key and alert columns exist in both tables", () => {
+  const db = createTestDb();
+  const columnsOf = (table: string) =>
+    new Set(
+      db.rows<{ name: string }>(`SELECT name FROM pragma_table_info(?)`, table).map((r) => r.name),
+    );
+  for (const source of AUDIT_SOURCES) {
+    const alertCols = columnsOf(source.alertsTable);
+    const findingCols = columnsOf(source.findingsTable);
+    assert(source.alertKeyColumns.length > 0, `${source.alertsTable}: empty alert key`);
+    for (const c of source.alertKeyColumns) {
+      assert(source.alertColumns.includes(c), `${source.alertsTable}: key column ${c} not stored`);
+    }
+    for (const c of [...source.alertColumns, ...source.alertLabelColumns]) {
+      assert(alertCols.has(c), `${source.alertsTable} has no column ${c}`);
+      assert(findingCols.has(c), `${source.findingsTable} has no column ${c}`);
+    }
+    for (const c of source.alertKeyColumns) {
+      assert(
+        source.findingIdentityColumns.includes(c),
+        `${source.alertsTable}: key column ${c} is not a finding identity column`,
+      );
+    }
+  }
+});
+
+Deno.test("sourceId: module/kind", () => {
+  assertEquals(sourceId(AUDIT_SOURCES[1]), "dns/record");
 });

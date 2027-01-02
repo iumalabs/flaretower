@@ -26,11 +26,13 @@ row (actor, target, before role, after role, timestamp), atomically with the rol
 
 ### Tests for User Story 1
 
-- [x] T001 [P] [US1] Unit test in `tests/unit/identity-users.test.ts`: `setOperatorRole(db,
-      actorSub, sub, role)` — on a found operator, batches exactly one `UPDATE users SET role`
-      statement and one `INSERT INTO audit_log` statement via `db.batch()`, with `actor_sub` equal
-      to `actorSub`, `action = "identity.role_change"`, `before_json = {sub, role: <old role>}`,
-      `after_json = {sub, role: <new role>}` (data-model.md).
+- [x] T001 [P] [US1] Unit test in `tests/unit/identity-users.test.ts`:
+      `setOperatorRole(db,
+      actorSub, sub, role)` — on a found operator, batches exactly one
+      `UPDATE users SET role` statement and one `INSERT INTO audit_log` statement via `db.batch()`,
+      with `actor_sub` equal to `actorSub`, `action = "identity.role_change"`,
+      `before_json = {sub, role: <old role>}`, `after_json = {sub, role: <new role>}`
+      (data-model.md).
 - [x] T002 [P] [US1] Unit test: a no-op role submission (target's current role equals the requested
       role) still produces both statements — `before_json.role === after_json.role` (spec.md Edge
       Cases, research.md §4).
@@ -46,20 +48,25 @@ row (actor, target, before role, after role, timestamp), atomically with the rol
       `INSERT INTO audit_log` match in `run()`, so the existing `POST /users/:sub/role` route tests
       keep passing against the now-batched write.
 - [x] T007 [P] [US1] Unit test in `tests/unit/identity-routes.test.ts`: `POST /users/:sub/role`
-      passes the calling admin's `c.get("identity").sub` through as `setOperatorRole()`'s
-      `actorSub` — confirmed via the extended mock's captured `audit_log` row's `actor_sub`.
+      passes the calling admin's `c.get("identity").sub` through as `setOperatorRole()`'s `actorSub`
+      — confirmed via the extended mock's captured `audit_log` row's `actor_sub`.
 
 ### Implementation for User Story 1
 
-- [x] T008 [US1] Widen `setOperatorRole()`'s existence check in
-      `worker/modules/identity/users.ts` from `SELECT sub FROM users WHERE sub = ?` to `SELECT sub,
-      role FROM users WHERE sub = ?`, and add an `actorSub: string` parameter to the function
-      signature (data-model.md). Depends on T001-T005 (tests written and failing first).
-- [x] T009 [US1] In `setOperatorRole()`, on a found operator, build the existing `UPDATE users SET
-      role = ? WHERE sub = ?` statement (unchanged SQL) plus a `writeAuditEntry()`
-      (`worker/audit-log.ts`, already exists and is otherwise unmodified) call with `actorSub`,
-      `action: "identity.role_change"`, `beforeJson: {sub, role: <row.role>}`, `afterJson: {sub,
-      role}`; batch both via `db.batch([...])` and let any rejection propagate. Depends on T008.
+- [x] T008 [US1] Widen `setOperatorRole()`'s existence check in `worker/modules/identity/users.ts`
+      from `SELECT sub FROM users WHERE sub = ?` to
+      `SELECT sub,
+      role FROM users WHERE sub = ?`, and add an `actorSub: string` parameter to
+      the function signature (data-model.md). Depends on T001-T005 (tests written and failing
+      first).
+- [x] T009 [US1] In `setOperatorRole()`, on a found operator, build the existing
+      `UPDATE users SET
+      role = ? WHERE sub = ?` statement (unchanged SQL) plus a
+      `writeAuditEntry()` (`worker/audit-log.ts`, already exists and is otherwise unmodified) call
+      with `actorSub`, `action: "identity.role_change"`, `beforeJson: {sub, role: <row.role>}`,
+      `afterJson: {sub,
+      role}`; batch both via `db.batch([...])` and let any rejection
+      propagate. Depends on T008.
 - [x] T010 [US1] Update `worker/modules/identity/routes.ts`'s `POST /users/:sub/role` handler to
       read `c.get("identity").sub` and pass it as `setOperatorRole()`'s new `actorSub` argument.
       Depends on T009.
@@ -107,10 +114,10 @@ story rather than an artificial split.
 
 - No new D1 migration — reuses the existing `audit_log` table from `0001_baseline.sql` unmodified
   (data-model.md).
-- No new Cloudflare API token scope — this feature never calls the Cloudflare API (plan.md
-  Technical Context).
-- No new frontend/Playwright coverage — `POST /api/identity/users/:sub/role` has no existing UI
-  page (API-only today), and this feature adds an internal side effect with no response-shape
-  change (plan.md Constitution Check, principle VI row).
+- No new Cloudflare API token scope — this feature never calls the Cloudflare API (plan.md Technical
+  Context).
+- No new frontend/Playwright coverage — `POST /api/identity/users/:sub/role` has no existing UI page
+  (API-only today), and this feature adds an internal side effect with no response-shape change
+  (plan.md Constitution Check, principle VI row).
 - `writeAuditEntry()` (`worker/audit-log.ts`) is reused completely unmodified — this feature is
   simply its first real caller (research.md §1).

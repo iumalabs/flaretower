@@ -8,8 +8,8 @@
 
 **Input**: User description: "Audit operator role changes — closes a real gap discovered while
 auditing constitution Principle IX compliance: POST /api/identity/users/:sub/role
-(worker/modules/identity/routes.ts, spec 008) mutates an operator's authorization level (member
-<-> admin, i.e. a privilege escalation/de-escalation) via setOperatorRole()
+(worker/modules/identity/routes.ts, spec 008) mutates an operator's authorization level (member <->
+admin, i.e. a privilege escalation/de-escalation) via setOperatorRole()
 (worker/modules/identity/users.ts) with zero audit trail — no audit_log write, no before/after role
 captured anywhere. This is FlareTower's own authorization state, not Cloudflare account state, so it
 isn't a literal violation of Principle IX's letter ('anything that changes Cloudflare account
@@ -28,8 +28,8 @@ back to member) using FlareTower's existing operator-management capability. Toda
 effect immediately but leaves no trace anywhere of who made it or when. Going forward, the moment
 that change takes effect, a permanent internal record is created capturing who made the change,
 whose role changed, what it changed from, what it changed to, and when — so a later admin
-investigating "who gave this account admin access, and when?" has a real answer instead of no
-answer at all.
+investigating "who gave this account admin access, and when?" has a real answer instead of no answer
+at all.
 
 **Why this priority**: This is the entire reason the feature exists. Role changes are the single
 most security-sensitive action an admin can take inside FlareTower itself (they directly control who
@@ -48,8 +48,8 @@ second, distinct record rather than overwriting the first.
    the actor, the target operator, "member" as the previous role, "admin" as the new role, and the
    time of the change.
 2. **Given** the same operator is later changed back from "admin" to "member", **When** that second
-   change is made, **Then** a second, separate record is created reflecting that specific
-   transition — the first record from Scenario 1 is untouched.
+   change is made, **Then** a second, separate record is created reflecting that specific transition
+   — the first record from Scenario 1 is untouched.
 3. **Given** an admin attempts to change the role of an operator that does not exist, **When** the
    attempt is made, **Then** the attempt is rejected exactly as it is today, and no record is
    created (since no actual role changed).
@@ -83,8 +83,8 @@ second, distinct record rather than overwriting the first.
   admin's identity, the target operator's identity, the role before the change, the role after the
   change, and when the change occurred.
 - **FR-002**: A role change MUST NOT be considered complete unless its record was also successfully
-  created — if the record cannot be created, the role change itself MUST NOT take effect, so the
-  two can never disagree about the operator's actual current role.
+  created — if the record cannot be created, the role change itself MUST NOT take effect, so the two
+  can never disagree about the operator's actual current role.
 - **FR-003**: This record MUST use the same underlying record-keeping mechanism FlareTower already
   uses for every other account-mutating action, not a separate mechanism specific to this feature.
 - **FR-004**: An attempted role change that does not actually change anything, because the target
@@ -120,16 +120,17 @@ second, distinct record rather than overwriting the first.
 - **SC-003**: An admin reviewing FlareTower's internal accountability records can answer "who
   changed this operator's role, and when, and what did it change from/to?" for any role change made
   after this feature ships, without needing to ask anyone or check any external system.
-- **SC-004**: The role-change action's outcome as seen by the calling admin (success/error responses)
-  is unchanged from before this feature — the only observable difference is the new internal record.
+- **SC-004**: The role-change action's outcome as seen by the calling admin (success/error
+  responses) is unchanged from before this feature — the only observable difference is the new
+  internal record.
 
 ## Assumptions
 
 - **Reuses an existing mechanism, doesn't invent one**: FlareTower already has an established,
   shared record-keeping mechanism used by every other account-mutating action. This feature is
-  expected to reuse that mechanism unmodified rather than build a second, parallel one — the specific
-  technical shape of that reuse is a planning-phase decision, not a product decision this spec needs
-  to make.
+  expected to reuse that mechanism unmodified rather than build a second, parallel one — the
+  specific technical shape of that reuse is a planning-phase decision, not a product decision this
+  spec needs to make.
 - **No-op role submissions are still recorded**: see Edge Cases — submitting a role change to an
   operator's current role is treated as a deliberate, recordable action rather than silently
   ignored.
@@ -137,8 +138,8 @@ second, distinct record rather than overwriting the first.
   their own role; this feature does not add or remove that ability, it only ensures such a change is
   recorded accurately like any other.
 - **First-operator bootstrap stays out of scope**: the automatic admin elevation of the very first
-  operator is a distinct, pre-existing code path with no acting third party, and is intentionally not
-  covered by this feature.
+  operator is a distinct, pre-existing code path with no acting third party, and is intentionally
+  not covered by this feature.
 - **No new user-facing surface**: this feature does not add any screen, table, or view for reviewing
   these new records. A future decision to expose them (and where) is explicitly left for later,
   separate consideration.

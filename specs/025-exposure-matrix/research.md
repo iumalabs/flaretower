@@ -3,11 +3,14 @@
 ## §1. Row data — no backend change, pivot existing `GET /api/exposure/inventory` client-side
 
 `GET /api/exposure/inventory` (`worker/modules/workers-access-exposure/routes.ts:192-231`) already
-returns `{ run_id, evaluated_at, workers: [{ worker_name, hostnames: [{ hostname, kind, status,
-reason }] }] }`, grouped by Worker, with `kind` already one of `"custom_domain" | "workers_dev" |
-"preview_url"` (`types.ts`'s `HostnameKind`). This is already "one entity per Worker with its
-hostnames attached" — the matrix's three entry-point columns are a pure client-side pivot: group
-each Worker's `hostnames` by `kind`, one cell per kind.
+returns
+`{ run_id, evaluated_at, workers: [{ worker_name, hostnames: [{ hostname, kind, status,
+reason }] }] }`,
+grouped by Worker, with `kind` already one of `"custom_domain" | "workers_dev" |
+"preview_url"`
+(`types.ts`'s `HostnameKind`). This is already "one entity per Worker with its hostnames attached" —
+the matrix's three entry-point columns are a pure client-side pivot: group each Worker's `hostnames`
+by `kind`, one cell per kind.
 
 **Decision**: zero backend change for row data. Same precedent as specs/024 (frontend-only reuse of
 an already-correct endpoint).
@@ -17,14 +20,15 @@ an already-correct endpoint).
 `GET /api/workers/:worker_name/detail` (specs/023-worker-detail-page,
 `worker/modules/workers-dashboard/detail.ts`'s `buildWorkerDetail`) already returns, per Worker:
 `routes: [{ hostname, kind, status, reason, policy: { app_id, app_name, app_domain, policy_rules }
-| null }]` and `cloudflare_url`. This is exactly the design's ROUTES + EFFECTIVE POLICY panel data —
+| null }]`
+and `cloudflare_url`. This is exactly the design's ROUTES + EFFECTIVE POLICY panel data —
 `policy_rules` is already the humanized `{ verb: ALLOW|REQUIRE|DENY, label }[][]` shape the design
 mockup's `EFFECTIVE POLICY` panel shows in plain language.
 
-**Decision**: the row-expand panel fetches this existing endpoint lazily, once, the first time a
-row is expanded (not eagerly for all Workers on page load — would be one request per Worker for
-data most rows never expand). Cache the result in component state per Worker so re-expanding the
-same row doesn't re-fetch. No new backend endpoint, no change to `buildWorkerDetail`.
+**Decision**: the row-expand panel fetches this existing endpoint lazily, once, the first time a row
+is expanded (not eagerly for all Workers on page load — would be one request per Worker for data
+most rows never expand). Cache the result in component state per Worker so re-expanding the same row
+doesn't re-fetch. No new backend endpoint, no change to `buildWorkerDetail`.
 
 **Rejected alternative**: eagerly fetch every Worker's detail on page load to avoid a expand-time
 loading flicker. Rejected — on an account with many Workers this is N extra requests for data most
@@ -35,10 +39,10 @@ loading-state conventions) is the better tradeoff.
 
 `FindingsTable` (`app/components/FindingsTable.tsx`) hardcodes the overall-status pill as a fixed
 120px-wide **leftmost** column (line 219, before the caller's own `columns` render) — this is not
-configurable. The design's own stated rule (confirmed consistent across the Exposure matrix,
-Workers inventory, and Storage/KV/D1 mockups — GitHub issue #420 flags the same rule for Workers)
-anchors status as the **rightmost** column. These are incompatible: reusing `FindingsTable` as-is
-would put status back on the left, reproducing exactly the defect issue #420 reports elsewhere.
+configurable. The design's own stated rule (confirmed consistent across the Exposure matrix, Workers
+inventory, and Storage/KV/D1 mockups — GitHub issue #420 flags the same rule for Workers) anchors
+status as the **rightmost** column. These are incompatible: reusing `FindingsTable` as-is would put
+status back on the left, reproducing exactly the defect issue #420 reports elsewhere.
 
 Beyond the position conflict, the matrix's column shapes also don't fit `FindingsTable`'s per-row
 single-value-per-column model as cleanly: three separate entry-point badge columns plus a
@@ -59,14 +63,14 @@ picks up issue #420.
 
 ## §4. Effective-policy rendering — extract the existing logic instead of duplicating it
 
-`app/pages/WorkerDetailPage.tsx` already contains a private `RoutePolicy` component (lines 51-140ish)
-that renders exactly this response shape (`policy_rules` verb/label pairs, the "no policy"
-fallback distinguishing critical-with-no-coverage from a transient cross-module join miss per issue
-#416) — the same rendering this feature's row-expand EFFECTIVE POLICY panel needs.
+`app/pages/WorkerDetailPage.tsx` already contains a private `RoutePolicy` component (lines
+51-140ish) that renders exactly this response shape (`policy_rules` verb/label pairs, the "no
+policy" fallback distinguishing critical-with-no-coverage from a transient cross-module join miss
+per issue #416) — the same rendering this feature's row-expand EFFECTIVE POLICY panel needs.
 
 **Decision**: extract `RoutePolicy` (and its `VERB_COLOR` map) out of `WorkerDetailPage.tsx` into a
-new shared `app/components/RoutePolicy.tsx`, imported by both `WorkerDetailPage.tsx` (updated import,
-no behavior change) and the new Exposure matrix page. Avoids duplicating ~80 lines of policy
+new shared `app/components/RoutePolicy.tsx`, imported by both `WorkerDetailPage.tsx` (updated
+import, no behavior change) and the new Exposure matrix page. Avoids duplicating ~80 lines of policy
 rendering and its issue-#416 edge-case handling.
 
 ## §5. Access-coverage summary column — computed from the inventory response already in hand
@@ -75,8 +79,8 @@ The coverage column ("1 / 3 routes", "public by design", etc.) is computed per W
 already present in `GET /inventory`'s `hostnames` array (count of non-critical/non-warning hostnames
 over total), not from the Worker Detail endpoint — computing it from the lazily-fetched detail
 endpoint would mean fetching every Worker's detail up front just for this column, contradicting §2's
-lazy-fetch decision. A Worker with zero hostnames (no HTTP routes) shows an explicit "no http routes"
-label instead of a fraction (spec.md Edge Cases / FR-011).
+lazy-fetch decision. A Worker with zero hostnames (no HTTP routes) shows an explicit "no http
+routes" label instead of a fraction (spec.md Edge Cases / FR-011).
 
 **Decision**: `worst-status-among-hostnames` style computation, client-side, from `GET /inventory`
 alone — same data source as the entry-point columns, no additional request.
@@ -87,10 +91,10 @@ Per spec.md's explicit scope boundary (confirmed with the user before drafting),
 ACTIONS panel renders controls but none call a real Cloudflare-mutating endpoint in this feature.
 The design mockup's exact action labels are hand-curated per its own fictional example Workers and
 don't map 1:1 onto this app's real, variable data — so the actual label set per row is derived from
-that Worker's real status/kind combination via a small lookup table (e.g. a `workers_dev: "critical"`
-entry-point status contributes a `"Disable workers.dev"` control; any `warning`-status hostname
-contributes a `"Review"` control), not reproduced verbatim from the mockup's specific fictional
-scenarios.
+that Worker's real status/kind combination via a small lookup table (e.g. a
+`workers_dev: "critical"` entry-point status contributes a `"Disable workers.dev"` control; any
+`warning`-status hostname contributes a `"Review"` control), not reproduced verbatim from the
+mockup's specific fictional scenarios.
 
 **One exception is real, not visual-only**: "View in Cloudflare" links out to `cloudflare_url`
 (already returned by the Worker Detail endpoint, §2) — this requires no new mutation capability,
@@ -112,8 +116,8 @@ Severity-count chips (reusing the existing critical/warning/protected/n-a counti
 for the current flat page) scroll the matching first row into view via a DOM ref + `scrollIntoView`,
 and briefly highlight it — no new data. The search box does a case-insensitive substring match
 against a Worker's name and all of its hostnames, narrowing the already-loaded row list client-side
-— no new endpoint, no debounce needed given this operates on already-loaded, typically small
-(tens, not thousands) result sets.
+— no new endpoint, no debounce needed given this operates on already-loaded, typically small (tens,
+not thousands) result sets.
 
 ## §9. Testing
 

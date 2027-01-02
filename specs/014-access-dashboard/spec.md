@@ -15,7 +15,7 @@ Groups panel — all reusing the existing Application status semantics unchanged
 tier). The policy-detail panel's coverage-gap narrative (cross-referencing Worker hostnames) is
 explicitly out of scope."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - See each application's real-world coverage at a glance (Priority: P1)
 
@@ -23,10 +23,10 @@ An operator viewing the Access page sees, for every Access application, what it 
 policies it has, which identity provider(s) it relies on, its session duration, and its existing
 health status — in one table, instead of the current generic table's domain/reason-only view.
 
-**Why this priority**: This is the table redesign's whole point — an operator today can see an
-app is "safe" or "warning" and why, but not at a glance which identity provider it trusts or how
-long a session lasts, both of which matter for judging whether an app's protection is actually
-adequate for what it guards.
+**Why this priority**: This is the table redesign's whole point — an operator today can see an app
+is "safe" or "warning" and why, but not at a glance which identity provider it trusts or how long a
+session lasts, both of which matter for judging whether an app's protection is actually adequate for
+what it guards.
 
 **Independent Test**: Can be fully tested by connecting FlareTower to an account with multiple
 Access applications using different identity providers and session durations, and confirming every
@@ -54,7 +54,7 @@ An operator selects one application and sees its access policies broken down int
 ALLOW/REQUIRE/DENY rule lines in plain language, instead of having to read raw policy JSON in the
 Cloudflare dashboard to understand what actually grants access.
 
-**Why this priority**: Genuinely new value (understanding *why* an app is scored the way it is) but
+**Why this priority**: Genuinely new value (understanding _why_ an app is scored the way it is) but
 depends on User Story 1's table existing first, and is useful even without the Groups panel.
 
 **Independent Test**: Can be tested independently by selecting applications with different policy
@@ -84,9 +84,9 @@ membership/rule summary and how many applications reference it.
 **Why this priority**: Useful supporting context, but the page delivers its core value (User Stories
 1 and 2) without it — independently droppable.
 
-**Independent Test**: Can be tested independently by seeding an account with Access Groups referenced
-by varying numbers of applications (including zero) and confirming each group's reference count is
-accurate.
+**Independent Test**: Can be tested independently by seeding an account with Access Groups
+referenced by varying numbers of applications (including zero) and confirming each group's reference
+count is accurate.
 
 **Acceptance Scenarios**:
 
@@ -106,14 +106,14 @@ accurate.
   behavior — a zero-policy app is already flagged per FR-004 below); its Policies column shows 0 and
   its policy detail panel shows an explicit "no policies" state.
 - What happens when fetching Access Groups fails entirely (e.g. insufficient token scope)? The
-  Groups panel MUST show an explicit "not available" state rather than an empty (falsely
-  "confirmed zero groups") list, and MUST NOT block the applications table or policy detail panel
-  from rendering.
+  Groups panel MUST show an explicit "not available" state rather than an empty (falsely "confirmed
+  zero groups") list, and MUST NOT block the applications table or policy detail panel from
+  rendering.
 - What happens when the account has more applications than could reasonably fit without a policy
   detail panel making sense for all of them at once? Only one application's policy detail is shown
   at a time (the currently selected one) — this is expected, not a gap.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -122,8 +122,8 @@ accurate.
   explicit "none" state), its session duration (or an explicit "not set" state), and its existing
   health status.
 - **FR-002**: Health status MUST be the existing safe/warning/not-evaluated classification this
-  project's Access evaluation already produces, unchanged — this feature MUST NOT add a new
-  severity tier or change what causes an application to be flagged.
+  project's Access evaluation already produces, unchanged — this feature MUST NOT add a new severity
+  tier or change what causes an application to be flagged.
 - **FR-003**: The system MUST let an operator select one application and see its policies broken
   into individual, plain-language ALLOW/REQUIRE/DENY rule lines.
 - **FR-004**: A policy rule type not specifically recognized MUST render as a clearly-labeled
@@ -135,7 +135,8 @@ accurate.
   state (no new application, no identity-provider management) — the page remains read-only, matching
   every other module.
 - **FR-007**: The Policy detail panel MUST NOT include a hostname-coverage narrative — it shows only
-  the selected application's own policy rules, not a cross-reference against any other module's data.
+  the selected application's own policy rules, not a cross-reference against any other module's
+  data.
 - **FR-008**: A failure to fetch Access Groups MUST NOT block the applications table or policy
   detail panel from rendering, and MUST show its own explicit "not available" state distinct from a
   confirmed-empty group list.
@@ -148,15 +149,14 @@ accurate.
   within one policy.
 - **Access Group**: name, membership/rule summary, count of applications referencing it.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
 - **SC-001**: An operator can identify which identity provider protects any given application
   without leaving this page.
-- **SC-002**: An operator can understand exactly what grants access to a selected application
-  (every ALLOW/REQUIRE/DENY rule) within one interaction (selecting it), without reading raw API
-  responses.
+- **SC-002**: An operator can understand exactly what grants access to a selected application (every
+  ALLOW/REQUIRE/DENY rule) within one interaction (selecting it), without reading raw API responses.
 - **SC-003**: 100% of an account's Access applications appear in the table exactly once, across
   accounts of at least 20 applications.
 - **SC-004**: A failure to fetch Access Groups never prevents the operator from seeing the
