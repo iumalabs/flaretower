@@ -6,6 +6,10 @@ import { evaluateDnsInventory, isPlatformTargetDomain } from "./evaluate.ts";
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import type { ZoneEvaluation } from "./types.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import { inventoryState, type LastRun, staleOverlay } from "../../state/reads.ts";
+import { findAuditSource } from "../audit/sources.ts";
+
+const DNS_SOURCE = findAuditSource("dns", "record")!;
 
 interface Env {
   DB: D1Database;
@@ -139,6 +143,8 @@ interface FindingRow {
   ttl: number | null;
   status: string;
   reason: string;
+  // specs/029 FR-009: set when the row was not evaluated and shows the entity's known status.
+  stale_since?: string | null;
 }
 
 interface DnsRecordOut {
@@ -151,6 +157,7 @@ interface DnsRecordOut {
   is_platform_target: boolean;
   status: string;
   reason: string;
+  stale_since: string | null;
 }
 
 export interface DnsInventoryQuery extends PageQuery {
@@ -177,6 +184,7 @@ export function buildDnsInventoryResponse(
   runId: string | null,
   evaluatedAt: string | null,
   query: DnsInventoryQuery,
+  lastRun: LastRun | null = null,
 ) {
   const byZone = new Map<string, FindingRow[]>();
   for (const row of rows) {
@@ -215,6 +223,7 @@ export function buildDnsInventoryResponse(
     is_platform_target: isPlatformTargetDomain(r.content),
     status: r.status,
     reason: r.reason,
+    stale_since: r.stale_since ?? null,
   }));
 
   const { items: records, pagination } = paginateArray(outRecords, query, DNS_RECORD_SORT, "name");
@@ -239,6 +248,7 @@ export function buildDnsInventoryResponse(
   return {
     run_id: runId,
     evaluated_at: evaluatedAt,
+    last_run: lastRun,
     total_records: totalRecords,
     total_dangling: totalDangling,
     zone_summaries: zoneSummaries,
@@ -261,22 +271,28 @@ dnsRoutes.get("/inventory", async (c) => {
     sort_dir: c.req.query("sort_dir"),
   };
 
-  const latest = await c.env.DB.prepare(
-    `SELECT run_id, evaluated_at FROM dns_findings ORDER BY evaluated_at DESC LIMIT 1`,
-  ).first<{ run_id: string; evaluated_at: string }>();
+  // specs/029 US2: the latest run not recorded as failed, with stale rows showing their known status.
+  const { data: latest, last_run, stale } = await inventoryState(c.env.DB, DNS_SOURCE);
 
   try {
     if (!latest) {
-      return c.json(buildDnsInventoryResponse([], null, null, query));
+      return c.json(buildDnsInventoryResponse([], null, null, query, last_run));
     }
 
-    const { results: rows } = await c.env.DB.prepare(
+    const { results } = await c.env.DB.prepare(
       `SELECT zone_name, record_name, record_type, content, proxy_capable, proxied, ttl, status, reason
        FROM dns_findings WHERE run_id = ?
        ORDER BY zone_name, record_name, record_type`,
     ).bind(latest.run_id).all<FindingRow>();
+    const rows = staleOverlay(
+      DNS_SOURCE,
+      results as (FindingRow & Record<string, unknown>)[],
+      stale,
+    );
 
-    return c.json(buildDnsInventoryResponse(rows, latest.run_id, latest.evaluated_at, query));
+    return c.json(
+      buildDnsInventoryResponse(rows, latest.run_id, latest.evaluated_at, query, last_run),
+    );
   } catch (err) {
     if (err instanceof PaginationParamError) {
       return c.json({ error: err.message }, 400);

@@ -8,6 +8,7 @@ import {
   type FindingsTableRow,
 } from "../components/FindingsTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice } from "../components/StaleState.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { TabStrip } from "../components/TabStrip.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
@@ -20,6 +21,8 @@ interface PolicyRuleLine {
 }
 
 interface AppFinding {
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
   app_id: string;
   app_name: string | null;
   app_domain: string;
@@ -33,6 +36,7 @@ interface AppFinding {
 }
 
 interface TokenFinding {
+  stale_since?: string | null;
   token_id: string;
   token_name: string;
   expires_at: string | null;
@@ -57,6 +61,7 @@ interface PaginationEnvelope {
 interface ZeroTrustInventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   critical_finding:
     | { kind: "application" | "service_token"; title: string; target: string; description: string }
     | null;
@@ -483,10 +488,20 @@ export function ZeroTrustInventory(): JSX.Element {
   }
 
   const appRows: FindingsTableRow<AppFinding>[] | null = data
-    ? data.applications.map((a) => ({ id: a.app_id, status: a.status, data: a }))
+    ? data.applications.map((a) => ({
+      id: a.app_id,
+      status: a.status,
+      staleSince: a.stale_since,
+      data: a,
+    }))
     : null;
   const tokenRows: FindingsTableRow<TokenFinding>[] | null = data
-    ? data.service_tokens.map((t) => ({ id: t.token_id, status: t.status, data: t }))
+    ? data.service_tokens.map((t) => ({
+      id: t.token_id,
+      status: t.status,
+      staleSince: t.stale_since,
+      data: t,
+    }))
     : null;
 
   // Computed server-side across the whole list, not just whichever page is
@@ -553,6 +568,7 @@ export function ZeroTrustInventory(): JSX.Element {
           Last evaluated {data.evaluated_at} · run {data.run_id}
         </p>
       )}
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {criticalFinding && (
         <AlertBanner

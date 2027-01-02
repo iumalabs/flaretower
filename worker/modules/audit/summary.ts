@@ -1,13 +1,14 @@
-// Account-wide posture summary (data-model.md's PostureSummaryEntry): one
-// entry per source, derived from that source's findingsTable filtered to
-// its latest run_id — same "latest run" pattern every prior module's own
-// GET /inventory endpoint already uses (ORDER BY evaluated_at DESC LIMIT 1).
-import {
-  AUDIT_SOURCES,
-  type AuditSource,
-  errorMessage,
-  type UnavailableSource,
-} from "./sources.ts";
+// Account-wide posture summary (data-model.md's PostureSummaryEntry): one entry per source.
+// specs/029-findings-state-model (FR-010, T039): counted from the known state of each entity
+// (entity_state), the same state the alerts follow, not from the latest run's findings — so a data
+// gap or a failed run does not empty the counts, and an entity counts once. A stale entity counts as
+// its known status; not_evaluated counts entities never evaluated successfully.
+//
+// Only entities seen in the last 90 days count. The "gone" rule (worker/state/retention.ts) that
+// would mark deleted resources is off until every inventory reads all pages (issue #593); until
+// then the window keeps resources deleted long ago out (owner decision, 2027-01-02).
+import { RETAINED_DAYS } from "../../state/reads.ts";
+import { AUDIT_SOURCES, errorMessage, sourceId, type UnavailableSource } from "./sources.ts";
 
 export interface PostureCounts {
   safe: number;
@@ -30,50 +31,51 @@ function zeroCounts(): PostureCounts {
   return { safe: 0, warning: 0, critical: 0, not_evaluated: 0 };
 }
 
-async function computeSummaryForSource(
-  db: D1Database,
-  source: AuditSource,
-): Promise<PostureSummaryEntry> {
-  // No row for this table yet (or table is empty) means this source has
-  // never run an evaluation — hasData: false, not "confirmed clean"
-  // (spec FR-007).
-  const latest = await db
-    .prepare(
-      `SELECT run_id, evaluated_at FROM ${source.findingsTable} ORDER BY evaluated_at DESC LIMIT 1`,
-    )
-    .first<{ run_id: string; evaluated_at: string }>();
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  if (!latest) {
+async function computeSourceEntries(db: D1Database, now: Date): Promise<PostureSummaryEntry[]> {
+  const since = new Date(now.getTime() - RETAINED_DAYS * DAY_MS).toISOString();
+  const [counts, seen, runs] = await db.batch<Record<string, unknown>>([
+    db.prepare(
+      `SELECT source, COALESCE(last_status, 'not_evaluated') AS status, COUNT(*) AS n
+       FROM entity_state WHERE gone_at IS NULL AND last_seen_at >= ?
+       GROUP BY source, COALESCE(last_status, 'not_evaluated')`,
+    ).bind(since),
+    db.prepare(
+      `SELECT source, MAX(last_seen_at) AS at FROM entity_state
+       WHERE gone_at IS NULL AND last_seen_at >= ? GROUP BY source`,
+    ).bind(since),
+    // A module that ran and found nothing has data too: an empty, confirmed listing.
+    db.prepare(
+      `SELECT module, MAX(evaluated_at) AS at FROM audit_runs
+       WHERE outcome <> 'failed' AND evaluated_at >= ? GROUP BY module`,
+    ).bind(since),
+  ]);
+  const countsBySource = new Map<string, PostureCounts>();
+  for (const r of counts.results as { source: string; status: string; n: number }[]) {
+    const c = countsBySource.get(r.source) ?? zeroCounts();
+    if (r.status in c) c[r.status as keyof PostureCounts] = r.n;
+    countsBySource.set(r.source, c);
+  }
+  const seenBySource = new Map(
+    (seen.results as { source: string; at: string }[]).map((r) => [r.source, r.at]),
+  );
+  const runByModule = new Map(
+    (runs.results as { module: string; at: string }[]).map((r) => [r.module, r.at]),
+  );
+  return AUDIT_SOURCES.map((source) => {
+    const id = sourceId(source);
+    const times = [seenBySource.get(id), runByModule.get(source.module)]
+      .filter((t): t is string => typeof t === "string").sort();
+    const evaluatedAt = times.at(-1) ?? null;
     return {
       module: source.module,
       kind: source.kind,
-      hasData: false,
-      counts: zeroCounts(),
-      evaluatedAt: null,
+      hasData: evaluatedAt !== null,
+      counts: countsBySource.get(id) ?? zeroCounts(),
+      evaluatedAt,
     };
-  }
-
-  const { results } = await db
-    .prepare(
-      `SELECT status, COUNT(*) AS count FROM ${source.findingsTable} WHERE run_id = ? GROUP BY status`,
-    )
-    .bind(latest.run_id)
-    .all<{ status: string; count: number }>();
-
-  const counts = zeroCounts();
-  for (const row of results) {
-    if (row.status in counts) {
-      counts[row.status as keyof PostureCounts] = row.count;
-    }
-  }
-
-  return {
-    module: source.module,
-    kind: source.kind,
-    hasData: true,
-    counts,
-    evaluatedAt: latest.evaluated_at,
-  };
+  });
 }
 
 export interface PostureSummaryResult {
@@ -89,33 +91,32 @@ export interface PostureSummaryResult {
   accountScope: { zoneCount: number; workerCount: number };
 }
 
-export async function computePostureSummary(db: D1Database): Promise<PostureSummaryResult> {
-  const results = await Promise.allSettled(
-    AUDIT_SOURCES.map((source) => computeSummaryForSource(db, source)),
-  );
-
-  const modules: PostureSummaryEntry[] = [];
+export async function computePostureSummary(
+  db: D1Database,
+  now: Date = new Date(),
+): Promise<PostureSummaryResult> {
+  let modules: PostureSummaryEntry[];
   const unavailableSources: UnavailableSource[] = [];
-
-  results.forEach((result, i) => {
-    const source = AUDIT_SOURCES[i];
-    if (result.status === "fulfilled") {
-      modules.push(result.value);
-      return;
-    }
-    modules.push({
+  try {
+    modules = await computeSourceEntries(db, now);
+  } catch (err) {
+    // One read for every source: if it fails, every source is unavailable (hasData false is the
+    // safe default, never fabricated "confirmed clean" counts).
+    modules = AUDIT_SOURCES.map((source) => ({
       module: source.module,
       kind: source.kind,
       hasData: false,
       counts: zeroCounts(),
       evaluatedAt: null,
-    });
-    unavailableSources.push({
-      module: source.module,
-      kind: source.kind,
-      error: `could not read ${source.findingsTable}: ${errorMessage(result.reason)}`,
-    });
-  });
+    }));
+    for (const source of AUDIT_SOURCES) {
+      unavailableSources.push({
+        module: source.module,
+        kind: source.kind,
+        error: `could not read the known state: ${errorMessage(err)}`,
+      });
+    }
+  }
 
   const accountScope = await computeAccountScope(db);
 

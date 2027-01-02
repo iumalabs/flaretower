@@ -8,6 +8,7 @@ import {
   type FindingsTableRow,
 } from "../components/FindingsTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice, StaleMarker } from "../components/StaleState.tsx";
 import { TabStrip } from "../components/TabStrip.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
 import { useRescan } from "../lib/use-rescan.ts";
@@ -15,6 +16,8 @@ import { useRescan } from "../lib/use-rescan.ts";
 interface CheckFinding {
   status: ExposureStatus;
   reason: string;
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
 }
 
 interface ZoneFinding {
@@ -65,6 +68,7 @@ interface PaginationEnvelope {
 interface SecurityInventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   critical_finding: { zone_name: string; description: string } | null;
   zones: ZoneFinding[];
   zones_pagination: PaginationEnvelope;
@@ -125,7 +129,12 @@ function CheckCell({ check }: { check: CheckFinding | undefined }): JSX.Element 
   if (!check) {
     return <ExposureStatusBadge status="not_evaluated" />;
   }
-  return <ExposureStatusBadge status={check.status} />;
+  return (
+    <>
+      <ExposureStatusBadge status={check.status} />
+      <StaleMarker since={check.stale_since} />
+    </>
+  );
 }
 
 const CHECK_COLUMNS: FindingsTableColumn<ZoneFinding>[] = [
@@ -603,6 +612,7 @@ export function SecurityPostureInventory(): JSX.Element {
           {data.run_id}
         </p>
       )}
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {criticalFinding && (
         <AlertBanner

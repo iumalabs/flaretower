@@ -10,6 +10,17 @@ import {
   evaluateSubdomainExposures,
 } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import {
+  type LastRun,
+  latestNonFailedRun,
+  readStaleEntities,
+  staleOverlay,
+} from "../../state/reads.ts";
+import { findAuditSource } from "../audit/sources.ts";
+
+const SUBDOMAIN_SOURCE = findAuditSource("pages", "subdomain")!;
+const DEPLOYMENT_SOURCE = findAuditSource("pages", "deployment")!;
+const DOMAIN_SOURCE = findAuditSource("pages", "domain")!;
 import type {
   DeploymentEvaluation,
   DomainAccessEvaluation,
@@ -234,13 +245,21 @@ interface ProjectRowOut {
   last_build_created_at: string | null;
   health_status: string;
   health_reason: string;
-  subdomain: { subdomain: string; status: string; reason: string };
-  deployment: { deployment_id: string | null; status: string; reason: string } | null;
+  // specs/029 FR-009: stale_since is set where the status shown is the known one of a row the
+  // shown run could not evaluate.
+  subdomain: { subdomain: string; status: string; reason: string; stale_since?: string | null };
+  deployment: {
+    deployment_id: string | null;
+    status: string;
+    reason: string;
+    stale_since?: string | null;
+  } | null;
   domains: Array<
     {
       domain_name: string;
       status: string;
       reason: string;
+      stale_since?: string | null;
       access_status: string | null;
       access_reason: string | null;
       covering_app_id: string | null;
@@ -261,6 +280,7 @@ export function buildPagesInventoryResponse(
   runId: string | null,
   evaluatedAt: string | null,
   query: PageQuery,
+  lastRun: LastRun | null = null,
 ) {
   const page = paginateArray(projects, query, PROJECT_SORT, "project");
   // Computed across the whole list, not just the paginated page — same
@@ -270,6 +290,7 @@ export function buildPagesInventoryResponse(
   return {
     run_id: runId,
     evaluated_at: evaluatedAt,
+    last_run: lastRun,
     critical_finding: criticalProject
       ? { project_name: criticalProject.project_name, reason: criticalProject.health_reason }
       : null,
@@ -289,31 +310,43 @@ pagesRoutes.get("/inventory", async (c) => {
     sort_dir: c.req.query("sort_dir"),
   };
 
-  const latest = await c.env.DB.prepare(
-    `SELECT run_id, evaluated_at FROM pages_subdomain_findings ORDER BY evaluated_at DESC LIMIT 1`,
-  ).first<{ run_id: string; evaluated_at: string }>();
+  // specs/029 US2: the latest run not recorded as failed, with stale rows showing their known status.
+  const [{ data: latest, last_run }, staleSubdomains, staleDeployments, staleDomains] =
+    await Promise
+      .all([
+        latestNonFailedRun(c.env.DB, "pages", SUBDOMAIN_SOURCE.findingsTable),
+        readStaleEntities(c.env.DB, SUBDOMAIN_SOURCE),
+        readStaleEntities(c.env.DB, DEPLOYMENT_SOURCE),
+        readStaleEntities(c.env.DB, DOMAIN_SOURCE),
+      ]);
 
   try {
     if (!latest) {
-      return c.json(buildPagesInventoryResponse([], null, null, query));
+      return c.json(buildPagesInventoryResponse([], null, null, query, last_run));
     }
 
-    const [{ results: subdomainRows }, { results: deploymentRows }, { results: domainRows }] =
-      await Promise.all([
-        c.env.DB.prepare(
-          `SELECT project_name, subdomain, status, reason, production_branch FROM pages_subdomain_findings WHERE run_id = ? ORDER BY project_name`,
-        ).bind(latest.run_id).all<SubdomainFindingRow>(),
-        c.env.DB.prepare(
-          `SELECT project_name, deployment_id, status, reason, created_at FROM pages_deployment_findings WHERE run_id = ?`,
-        ).bind(latest.run_id).all<DeploymentFindingRow>(),
-        c.env.DB.prepare(
-          `SELECT project_name, domain_name, status, reason, access_status, access_reason, covering_app_id, covering_app_name
+    const [subdomainResult, deploymentResult, domainResult] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT project_name, subdomain, status, reason, production_branch FROM pages_subdomain_findings WHERE run_id = ? ORDER BY project_name`,
+      ).bind(latest.run_id).all<SubdomainFindingRow & Record<string, unknown>>(),
+      c.env.DB.prepare(
+        `SELECT project_name, deployment_id, status, reason, created_at FROM pages_deployment_findings WHERE run_id = ?`,
+      ).bind(latest.run_id).all<DeploymentFindingRow & Record<string, unknown>>(),
+      c.env.DB.prepare(
+        `SELECT project_name, domain_name, status, reason, access_status, access_reason, covering_app_id, covering_app_name
            FROM pages_domain_findings WHERE run_id = ? ORDER BY domain_name`,
-        ).bind(latest.run_id).all<DomainFindingRow>(),
-      ]);
+      ).bind(latest.run_id).all<DomainFindingRow & Record<string, unknown>>(),
+    ]);
+    const subdomainRows = staleOverlay(SUBDOMAIN_SOURCE, subdomainResult.results, staleSubdomains);
+    const deploymentRows = staleOverlay(
+      DEPLOYMENT_SOURCE,
+      deploymentResult.results,
+      staleDeployments,
+    );
+    const domainRows = staleOverlay(DOMAIN_SOURCE, domainResult.results, staleDomains);
 
     const deploymentByProject = new Map(deploymentRows.map((d) => [d.project_name, d]));
-    const domainsByProject = new Map<string, DomainFindingRow[]>();
+    const domainsByProject = new Map<string, typeof domainRows>();
     for (const row of domainRows) {
       const existing = domainsByProject.get(row.project_name) ?? [];
       existing.push(row);
@@ -340,16 +373,19 @@ pagesRoutes.get("/inventory", async (c) => {
           subdomain: s.subdomain,
           status: s.status,
           reason: s.reason,
+          stale_since: s.stale_since,
         },
         deployment: deployment && {
           deployment_id: deployment.deployment_id,
           status: deployment.status,
           reason: deployment.reason,
+          stale_since: deployment.stale_since,
         },
         domains: domains.map((d) => ({
           domain_name: d.domain_name,
           status: d.status,
           reason: d.reason,
+          stale_since: d.stale_since,
           access_status: d.access_status,
           access_reason: d.access_reason,
           covering_app_id: d.covering_app_id,
@@ -358,7 +394,9 @@ pagesRoutes.get("/inventory", async (c) => {
       };
     });
 
-    return c.json(buildPagesInventoryResponse(projects, latest.run_id, latest.evaluated_at, query));
+    return c.json(
+      buildPagesInventoryResponse(projects, latest.run_id, latest.evaluated_at, query, last_run),
+    );
   } catch (err) {
     if (err instanceof PaginationParamError) {
       return c.json({ error: err.message }, 400);

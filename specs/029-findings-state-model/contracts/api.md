@@ -40,7 +40,10 @@ sources as unavailable.
 
 ## GET /api/audit/summary
 
-Shape unchanged. Counts come from the known state of each entity, so they agree with the inbox.
+Shape unchanged. Counts come from the known state of each entity, so they agree with the inbox. A
+stale entity counts as its known status; `not_evaluated` counts entities never evaluated
+successfully. Only entities seen in the last 90 days count until the "gone" rule is scheduled (#593).
+`evaluated_at` is the latest of the module's last non-failed run and the source's last sighting.
 
 ## Module inventory routes
 

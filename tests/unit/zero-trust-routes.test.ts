@@ -5,6 +5,8 @@ import {
   zeroTrustRoutes,
 } from "../../worker/modules/zero-trust/routes.ts";
 import { PaginationParamError } from "../../worker/pagination.ts";
+import { createTestDb } from "./helpers/sqlite-d1.ts";
+import { insertFindings, type SeedRow } from "./helpers/seed-findings.ts";
 
 // specs/014-access-dashboard: GET /inventory now also live-fetches Access
 // Groups/Identity Providers (routes.ts's fetchAccessGroupsPanel), which use
@@ -45,47 +47,36 @@ interface TokenFindingRow {
   run_id: string;
 }
 
+// Seeds the real schema (tests/unit/helpers/sqlite-d1.ts) with the given runs and findings.
 function createMockD1(
   seed: { runs: RunRow[]; appFindings: AppFindingRow[]; tokenFindings: TokenFindingRow[] },
 ): D1Database {
-  return {
-    prepare(sql: string) {
-      let bound: unknown[] = [];
-      const statement = {
-        bind(...args: unknown[]) {
-          bound = args;
-          return statement;
-        },
-        first<T>() {
-          if (/FROM zt_evaluation_runs ORDER BY evaluated_at DESC LIMIT 1/i.test(sql)) {
-            const latest = [...seed.runs].sort((a, b) =>
-              b.evaluated_at.localeCompare(a.evaluated_at)
-            )[0];
-            return Promise.resolve((latest ?? null) as T | null);
-          }
-          throw new Error(`Unhandled mock D1 first() call: ${sql}`);
-        },
-        all<T>() {
-          if (/FROM zt_app_findings WHERE run_id = \?/i.test(sql)) {
-            const runId = bound[0] as string;
-            const rows = seed.appFindings
-              .filter((r) => r.run_id === runId)
-              .sort((a, b) => a.app_domain.localeCompare(b.app_domain));
-            return Promise.resolve({ results: rows as unknown as T[] });
-          }
-          if (/FROM zt_token_findings WHERE run_id = \?/i.test(sql)) {
-            const runId = bound[0] as string;
-            const rows = seed.tokenFindings
-              .filter((r) => r.run_id === runId)
-              .sort((a, b) => a.token_name.localeCompare(b.token_name));
-            return Promise.resolve({ results: rows as unknown as T[] });
-          }
-          throw new Error(`Unhandled mock D1 all() call: ${sql}`);
-        },
-      };
-      return statement;
-    },
-  } as unknown as D1Database;
+  const db = createTestDb();
+  const at = new Map(seed.runs.map((r) => [r.run_id, r.evaluated_at]));
+  for (const r of seed.runs) {
+    db.sqlite.prepare(
+      `INSERT INTO zt_evaluation_runs (run_id, evaluated_at, run_trigger, app_count, token_count)
+       VALUES (?, ?, 'scheduled', 0, 0)`,
+    ).run(r.run_id, r.evaluated_at);
+  }
+  for (const { run_id, ...row } of seed.appFindings) {
+    insertFindings(
+      db,
+      "zero-trust",
+      "application",
+      { runId: run_id, evaluatedAt: at.get(run_id)! },
+      [
+        row as SeedRow,
+      ],
+    );
+  }
+  for (const { run_id, ...row } of seed.tokenFindings) {
+    insertFindings(db, "zero-trust", "service_token", {
+      runId: run_id,
+      evaluatedAt: at.get(run_id)!,
+    }, [row as SeedRow]);
+  }
+  return db.asD1();
 }
 
 function app(db: D1Database) {

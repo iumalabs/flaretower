@@ -24,6 +24,32 @@ import {
   selectActiveCertificate,
 } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import {
+  type LastRun,
+  latestNonFailedRun,
+  readStaleEntities,
+  staleOverlay,
+} from "../../state/reads.ts";
+import { type AuditSource, findAuditSource } from "../audit/sources.ts";
+
+const CHECK_KINDS = [
+  "ssl_tls",
+  "dnssec",
+  "waf",
+  "rate_limiting",
+  "bot_fight_mode",
+  "always_https",
+  "min_tls",
+] as const;
+const CHECK_SOURCES = CHECK_KINDS.map((kind) => findAuditSource("security", kind)!) as [
+  AuditSource,
+  AuditSource,
+  AuditSource,
+  AuditSource,
+  AuditSource,
+  AuditSource,
+  AuditSource,
+];
 import type {
   AlwaysHttpsEvaluation,
   BotFightModeEvaluation,
@@ -359,14 +385,27 @@ interface ZoneFindingOut {
   zone_id: string;
   zone_name: string;
   overall_status: string;
-  ssl_tls: { status: string; reason: string };
-  dnssec?: { status: string; reason: string };
-  waf?: { status: string; reason: string };
-  rate_limiting?: { status: string; reason: string };
-  bot_fight_mode?: { status: string; reason: string };
-  always_use_https?: { status: string; reason: string };
-  min_tls_version?: { status: string; reason: string };
+  ssl_tls: ZoneCheckOut;
+  dnssec?: ZoneCheckOut;
+  waf?: ZoneCheckOut;
+  rate_limiting?: ZoneCheckOut;
+  bot_fight_mode?: ZoneCheckOut;
+  always_use_https?: ZoneCheckOut;
+  min_tls_version?: ZoneCheckOut;
 }
+
+interface ZoneCheckOut {
+  status: string;
+  reason: string;
+  /** specs/029 FR-009: set when the status shown is the known one of a not-evaluated row. */
+  stale_since?: string | null;
+}
+
+const check = (r: { status: string; reason: string; stale_since?: string | null }) => ({
+  status: r.status,
+  reason: r.reason,
+  stale_since: r.stale_since ?? null,
+});
 
 const ZONE_SORT: Record<string, (r: ZoneFindingOut) => string | number> = {
   zone: (r) => r.zone_name,
@@ -416,6 +455,7 @@ export function buildSecurityInventoryResponse(
   runId: string | null,
   evaluatedAt: string | null,
   query: SecurityInventoryQuery,
+  lastRun: LastRun | null = null,
 ) {
   const zonePage = paginateArray(zones, query.zone ?? {}, ZONE_SORT, "zone");
   const criticalZone = zones.find((z) => z.overall_status === "critical") ?? null;
@@ -430,6 +470,7 @@ export function buildSecurityInventoryResponse(
   return {
     run_id: runId,
     evaluated_at: evaluatedAt,
+    last_run: lastRun,
     critical_finding: criticalZone
       ? {
         zone_name: criticalZone.zone_name,
@@ -502,10 +543,10 @@ securityRoutes.get("/inventory", async (c) => {
   // is fetched once here, alongside the D1 read and turnstile fetch, and
   // shared by both panels below instead of each issuing its own GET
   // /zones (fetchCertificatesPanel's own comment).
-  const [latest, turnstileWidgets, zonesForPanels] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT run_id, evaluated_at FROM ssl_tls_findings ORDER BY evaluated_at DESC LIMIT 1`,
-    ).first<{ run_id: string; evaluated_at: string }>(),
+  // specs/029 US2: the latest run not recorded as failed, with stale rows showing their known status.
+  const [{ data: latest, last_run }, stale, turnstileWidgets, zonesForPanels] = await Promise.all([
+    latestNonFailedRun(c.env.DB, "security", "ssl_tls_findings"),
+    Promise.all(CHECK_SOURCES.map((source) => readStaleEntities(c.env.DB, source))),
     listTurnstileWidgets(creds).catch(() => null),
     listZones(creds).catch(() => null),
   ]);
@@ -525,41 +566,45 @@ securityRoutes.get("/inventory", async (c) => {
           null,
           null,
           query,
+          last_run,
         ),
       );
     }
 
-    const [
-      { results: sslTlsRows },
-      { results: dnssecRows },
-      { results: wafRows },
-      { results: rateLimitingRows },
-      { results: botFightModeRows },
-      { results: alwaysHttpsRows },
-      { results: minTlsRows },
-    ] = await Promise.all([
+    const results = await Promise.all([
       c.env.DB.prepare(
         `SELECT zone_id, zone_name, status, reason FROM ssl_tls_findings WHERE run_id = ? ORDER BY zone_name`,
-      ).bind(latest.run_id).all<SslTlsFindingRow>(),
+      ).bind(latest.run_id).all<SslTlsFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM dnssec_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<DnssecFindingRow>(),
+      ).bind(latest.run_id).all<DnssecFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM waf_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<WafFindingRow>(),
+      ).bind(latest.run_id).all<WafFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM rate_limiting_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<RateLimitingFindingRow>(),
+      ).bind(latest.run_id).all<RateLimitingFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM bot_fight_mode_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<BotFightModeFindingRow>(),
+      ).bind(latest.run_id).all<BotFightModeFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM always_https_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<AlwaysHttpsFindingRow>(),
+      ).bind(latest.run_id).all<AlwaysHttpsFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT zone_id, status, reason FROM min_tls_findings WHERE run_id = ?`,
-      ).bind(latest.run_id).all<MinTlsFindingRow>(),
+      ).bind(latest.run_id).all<MinTlsFindingRow & Record<string, unknown>>(),
     ]);
+    const overlay = <T extends { status: string } & Record<string, unknown>>(
+      i: number,
+      rows: T[],
+    ) => staleOverlay(CHECK_SOURCES[i], rows, stale[i]);
+    const sslTlsRows = overlay(0, results[0].results);
+    const dnssecRows = overlay(1, results[1].results);
+    const wafRows = overlay(2, results[2].results);
+    const rateLimitingRows = overlay(3, results[3].results);
+    const botFightModeRows = overlay(4, results[4].results);
+    const alwaysHttpsRows = overlay(5, results[5].results);
+    const minTlsRows = overlay(6, results[6].results);
 
     const dnssecByZone = new Map(dnssecRows.map((r) => [r.zone_id, r]));
     const wafByZone = new Map(wafRows.map((r) => [r.zone_id, r]));
@@ -596,16 +641,13 @@ securityRoutes.get("/inventory", async (c) => {
         zone_id: s.zone_id,
         zone_name: s.zone_name,
         overall_status: overallStatus,
-        ssl_tls: { status: s.status, reason: s.reason },
-        dnssec: dnssec && { status: dnssec.status, reason: dnssec.reason },
-        waf: waf && { status: waf.status, reason: waf.reason },
-        rate_limiting: rateLimiting && { status: rateLimiting.status, reason: rateLimiting.reason },
-        bot_fight_mode: botFightMode &&
-          { status: botFightMode.status, reason: botFightMode.reason },
-        always_use_https: alwaysUseHttps &&
-          { status: alwaysUseHttps.status, reason: alwaysUseHttps.reason },
-        min_tls_version: minTlsVersion &&
-          { status: minTlsVersion.status, reason: minTlsVersion.reason },
+        ssl_tls: check(s),
+        dnssec: dnssec && check(dnssec),
+        waf: waf && check(waf),
+        rate_limiting: rateLimiting && check(rateLimiting),
+        bot_fight_mode: botFightMode && check(botFightMode),
+        always_use_https: alwaysUseHttps && check(alwaysUseHttps),
+        min_tls_version: minTlsVersion && check(minTlsVersion),
       };
     });
 
@@ -618,6 +660,7 @@ securityRoutes.get("/inventory", async (c) => {
         latest.run_id,
         latest.evaluated_at,
         query,
+        last_run,
       ),
     );
   } catch (err) {

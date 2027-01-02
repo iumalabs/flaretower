@@ -46,6 +46,8 @@ interface UnifiedAlert {
   new_status: ExposureStatus;
   // specs/029: the severity now — an alert escalates in place (absent from older API versions).
   current_status?: ExposureStatus;
+  // When current_status last changed in place; null until it does.
+  status_changed_at?: string | null;
   detected_at: string;
   acknowledged_at: string | null;
   reason: string;
@@ -259,6 +261,13 @@ function FindingRow(
             }}
           >
             {formatRelativeTime(alert.detected_at)}
+            {alert.status_changed_at && (
+              <span data-testid="alert-status-changed">
+                {` · ${alert.new_status} → ${alert.current_status ?? alert.new_status} ${
+                  formatRelativeTime(alert.status_changed_at)
+                }`}
+              </span>
+            )}
           </span>
         </div>
         <div

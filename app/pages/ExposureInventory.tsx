@@ -7,6 +7,7 @@ import {
   type WorkerMatrixRow,
 } from "../components/ExposureMatrixTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice } from "../components/StaleState.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
 import { useRescan } from "../lib/use-rescan.ts";
 
@@ -18,6 +19,7 @@ interface WorkerFinding {
 interface InventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   workers: WorkerFinding[];
 }
 
@@ -187,6 +189,7 @@ export function ExposureInventory(): JSX.Element {
           Last evaluated {data.evaluated_at} · run {data.run_id}
         </p>
       )}
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {criticalWorker && criticalHostname && (
         <AlertBanner

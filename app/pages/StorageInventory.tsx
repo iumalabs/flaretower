@@ -8,11 +8,14 @@ import {
   type FindingsTableRow,
 } from "../components/FindingsTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice } from "../components/StaleState.tsx";
 import { TabStrip } from "../components/TabStrip.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
 import { useRescan } from "../lib/use-rescan.ts";
 
 interface BucketFinding {
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
   bucket_name: string;
   status: ExposureStatus;
   reason: string;
@@ -21,6 +24,8 @@ interface BucketFinding {
 }
 
 interface KvFinding {
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
   namespace_id: string;
   title: string;
   status: ExposureStatus;
@@ -29,6 +34,8 @@ interface KvFinding {
 }
 
 interface D1Finding {
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
   database_uuid: string;
   name: string;
   status: ExposureStatus;
@@ -48,6 +55,7 @@ interface PaginationEnvelope {
 interface StorageInventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   total_resources: number;
   total_exposed: number;
   critical_finding: { title: string; target: string; reason: string } | null;
@@ -340,13 +348,28 @@ export function StorageInventory(): JSX.Element {
   }
 
   const bucketRows: FindingsTableRow<BucketFinding>[] | null = data
-    ? data.buckets.map((b) => ({ id: b.bucket_name, status: b.status, data: b }))
+    ? data.buckets.map((b) => ({
+      id: b.bucket_name,
+      status: b.status,
+      staleSince: b.stale_since,
+      data: b,
+    }))
     : null;
   const kvRows: FindingsTableRow<KvFinding>[] | null = data
-    ? data.kv_namespaces.map((k) => ({ id: k.namespace_id, status: k.status, data: k }))
+    ? data.kv_namespaces.map((k) => ({
+      id: k.namespace_id,
+      status: k.status,
+      staleSince: k.stale_since,
+      data: k,
+    }))
     : null;
   const d1Rows: FindingsTableRow<D1Finding>[] | null = data
-    ? data.d1_databases.map((d) => ({ id: d.database_uuid, status: d.status, data: d }))
+    ? data.d1_databases.map((d) => ({
+      id: d.database_uuid,
+      status: d.status,
+      staleSince: d.stale_since,
+      data: d,
+    }))
     : null;
 
   // FR-013's single most urgent finding across all three sections is now
@@ -410,6 +433,7 @@ export function StorageInventory(): JSX.Element {
           {data.total_exposed} publicly exposed · run {data.run_id}
         </p>
       )}
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {criticalFinding && (
         <AlertBanner
