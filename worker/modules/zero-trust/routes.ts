@@ -10,6 +10,16 @@ import {
 } from "./inventory.ts";
 import { evaluateApplications, evaluateServiceTokens } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import {
+  type LastRun,
+  latestNonFailedRun,
+  readStaleEntities,
+  staleOverlay,
+} from "../../state/reads.ts";
+import { findAuditSource } from "../audit/sources.ts";
+
+const APP_SOURCE = findAuditSource("zero-trust", "application")!;
+const TOKEN_SOURCE = findAuditSource("zero-trust", "service_token")!;
 import { summarizeGroupRules } from "./rule-humanizer.ts";
 import type { AccessGroup, AppEvaluation, PolicyRuleLine, TokenEvaluation } from "./types.ts";
 
@@ -200,6 +210,7 @@ interface TokenFindingRow {
   expires_at: string | null;
   status: string;
   reason: string;
+  stale_since?: string | null;
 }
 
 // specs/014-access-dashboard research.md §3 — Access Groups are live-read
@@ -238,6 +249,8 @@ interface AppFindingOut {
   app_domain: string;
   status: string;
   reason: string;
+  /** specs/029 FR-009: set when the status shown is the known one of a not-evaluated row. */
+  stale_since?: string | null;
   policy_count: number | null;
   covered_hostname_count: number | null;
   identity_summary: string | null;
@@ -276,6 +289,7 @@ export function buildZeroTrustInventoryResponse(
   runId: string | null,
   evaluatedAt: string | null,
   query: ZeroTrustInventoryQuery,
+  lastRun: LastRun | null = null,
 ) {
   const appPage = paginateArray(applications, query.app ?? {}, APP_SORT, "application");
   const tokenPage = paginateArray(serviceTokens, query.token ?? {}, TOKEN_SORT, "name");
@@ -304,6 +318,7 @@ export function buildZeroTrustInventoryResponse(
   return {
     run_id: runId,
     evaluated_at: evaluatedAt,
+    last_run: lastRun,
     critical_finding: criticalFinding,
     applications: appPage.items,
     applications_pagination: appPage.pagination,
@@ -336,26 +351,33 @@ zeroTrustRoutes.get("/inventory", async (c) => {
   // applications for that run (T025). A run row also exists even when a
   // run found zero apps AND zero tokens (T026), so `null` here means
   // "never evaluated," never "evaluated, found nothing."
-  const latestRun = await c.env.DB.prepare(
-    `SELECT run_id, evaluated_at FROM zt_evaluation_runs ORDER BY evaluated_at DESC LIMIT 1`,
-  ).first<{ run_id: string; evaluated_at: string }>();
+  // specs/029 US2: the latest run not recorded as failed, with stale rows showing their known status.
+  const [{ data: latestRun, last_run }, staleApps, staleTokens] = await Promise.all([
+    latestNonFailedRun(c.env.DB, "zero-trust", "zt_evaluation_runs"),
+    readStaleEntities(c.env.DB, APP_SOURCE),
+    readStaleEntities(c.env.DB, TOKEN_SOURCE),
+  ]);
 
   try {
     if (!latestRun) {
       const accessGroups = await fetchAccessGroupsPanel(c.env, []);
-      return c.json(buildZeroTrustInventoryResponse([], [], accessGroups, null, null, query));
+      return c.json(
+        buildZeroTrustInventoryResponse([], [], accessGroups, null, null, query, last_run),
+      );
     }
 
-    const [{ results: appRows }, { results: tokenRows }] = await Promise.all([
+    const [appResult, tokenResult] = await Promise.all([
       c.env.DB.prepare(
         `SELECT app_id, app_domain, status, reason, app_name, policy_count, covered_hostname_count,
                 identity_summary, session_duration, policy_rules_json, referenced_group_ids
          FROM zt_app_findings WHERE run_id = ? ORDER BY app_domain`,
-      ).bind(latestRun.run_id).all<AppFindingRow>(),
+      ).bind(latestRun.run_id).all<AppFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT token_id, token_name, expires_at, status, reason FROM zt_token_findings WHERE run_id = ? ORDER BY token_name`,
-      ).bind(latestRun.run_id).all<TokenFindingRow>(),
+      ).bind(latestRun.run_id).all<TokenFindingRow & Record<string, unknown>>(),
     ]);
+    const appRows = staleOverlay(APP_SOURCE, appResult.results, staleApps);
+    const tokenRows = staleOverlay(TOKEN_SOURCE, tokenResult.results, staleTokens);
 
     const accessGroups = await fetchAccessGroupsPanel(c.env, appRows);
 
@@ -365,6 +387,7 @@ zeroTrustRoutes.get("/inventory", async (c) => {
       app_domain: a.app_domain,
       status: a.status,
       reason: a.reason,
+      stale_since: a.stale_since,
       policy_count: a.policy_count,
       covered_hostname_count: a.covered_hostname_count,
       identity_summary: a.identity_summary,
@@ -379,6 +402,7 @@ zeroTrustRoutes.get("/inventory", async (c) => {
       expires_at: t.expires_at,
       status: t.status,
       reason: t.reason,
+      stale_since: t.stale_since,
     }));
 
     return c.json(
@@ -389,6 +413,7 @@ zeroTrustRoutes.get("/inventory", async (c) => {
         latestRun.run_id,
         latestRun.evaluated_at,
         query,
+        last_run,
       ),
     );
   } catch (err) {

@@ -3,6 +3,7 @@
 // cutoff (status_changes, indexed by changed_at), never a window over the findings history, so their
 // cost follows the number of entities and changes, not the length of history (FR-011, SC-005).
 import { AUDIT_SOURCES, type AuditSource, sourceId } from "../modules/audit/sources.ts";
+import { entityKey } from "./keys.ts";
 
 /** Status changes are kept for this long (research.md §5); a cutoff before it is clamped. */
 export const RETAINED_DAYS = 90;
@@ -108,4 +109,94 @@ export async function stateAndChangesSince(
     entities: entities.results as StatusAtEntity[],
     changes: changes.results as WindowChange[],
   };
+}
+
+// --- Module inventories (US2, contracts/api.md "Module inventory routes") -----------------------
+
+export interface RunRef {
+  run_id: string;
+  evaluated_at: string;
+}
+
+export interface LastRun extends RunRef {
+  outcome: "complete" | "partial" | "failed";
+}
+
+export interface InventoryRuns {
+  /** The run whose findings the inventory shows: the latest one not recorded as failed. */
+  data: RunRef | null;
+  /** The module's latest recorded run, whatever its outcome; null before any was recorded. */
+  last_run: LastRun | null;
+}
+
+// A failed run (only failure markers, FR-002) no longer replaces the inventory: the latest run of
+// the table not recorded as failed is shown instead, which includes runs from before audit_runs
+// existed. The walk down the evaluated_at index skips only failed runs' few marker rows.
+export async function latestNonFailedRun(
+  db: D1Database,
+  module: string,
+  table: string,
+): Promise<InventoryRuns> {
+  const [data, last] = await db.batch<RunRef | LastRun>([
+    db.prepare(
+      `SELECT run_id, evaluated_at FROM ${table}
+       WHERE run_id NOT IN (SELECT run_id FROM audit_runs WHERE module = ? AND outcome = 'failed')
+       ORDER BY evaluated_at DESC LIMIT 1`,
+    ).bind(module),
+    db.prepare(
+      `SELECT run_id, evaluated_at, outcome FROM audit_runs
+       WHERE module = ? ORDER BY evaluated_at DESC LIMIT 1`,
+    ).bind(module),
+  ]);
+  return {
+    data: (data.results[0] as RunRef | undefined) ?? null,
+    last_run: (last.results[0] as LastRun | undefined) ?? null,
+  };
+}
+
+export interface StaleEntity {
+  last_status: KnownStatus;
+  stale_since: string;
+}
+
+/** Entities of a source that have a known status but whose latest sighting was not evaluated. */
+export async function readStaleEntities(
+  db: D1Database,
+  source: AuditSource,
+): Promise<Map<string, StaleEntity>> {
+  const { results } = await db.prepare(
+    `SELECT entity_key, last_status, stale_since FROM entity_state
+     WHERE source = ? AND gone_at IS NULL AND last_status IS NOT NULL AND stale_since IS NOT NULL`,
+  ).bind(sourceId(source)).all<StaleEntity & { entity_key: string }>();
+  return new Map(results.map((r) => [r.entity_key, r]));
+}
+
+// FR-009: a row not evaluated in the shown run, whose entity has a known status, shows that status
+// and since when it is stale; its reason stays the failure reason. Never-evaluated rows keep
+// not_evaluated and stale_since null.
+export function staleOverlay<T extends Record<string, unknown> & { status: string }>(
+  source: AuditSource,
+  rows: T[],
+  stale: Map<string, StaleEntity>,
+): (T & { stale_since: string | null })[] {
+  return rows.map((row) => {
+    const known = row.status === "not_evaluated"
+      ? stale.get(entityKey(source, row as Parameters<typeof entityKey>[1]))
+      : undefined;
+    return known
+      ? { ...row, status: known.last_status, stale_since: known.stale_since }
+      : { ...row, stale_since: null };
+  });
+}
+
+/** Both reads an inventory route needs, for one source. */
+export async function inventoryState(
+  db: D1Database,
+  source: AuditSource,
+): Promise<InventoryRuns & { stale: Map<string, StaleEntity> }> {
+  const [runs, stale] = await Promise.all([
+    latestNonFailedRun(db, source.module, source.findingsTable),
+    readStaleEntities(db, source),
+  ]);
+  return { ...runs, stale };
 }

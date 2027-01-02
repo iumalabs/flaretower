@@ -8,6 +8,7 @@ import {
   type FindingsTableRow,
 } from "../components/FindingsTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice } from "../components/StaleState.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
 import { useRescan } from "../lib/use-rescan.ts";
@@ -22,6 +23,8 @@ interface DnsRecordFinding {
   is_platform_target: boolean;
   status: ExposureStatus;
   reason: string;
+  // specs/029: absent from older API versions.
+  stale_since?: string | null;
 }
 
 interface ZoneSummary {
@@ -39,6 +42,7 @@ interface PaginationEnvelope {
 interface DnsInventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   total_records: number;
   total_dangling: number;
   zone_summaries: ZoneSummary[];
@@ -325,6 +329,7 @@ export function DnsInventory(): JSX.Element {
     ? data.records.map((r) => ({
       id: `${data.selected_zone}:${r.type}:${r.record_name}:${r.content}`,
       status: r.status,
+      staleSince: r.stale_since,
       data: {
         zone_name: data.selected_zone ?? "",
         record_name: r.record_name,
@@ -376,6 +381,8 @@ export function DnsInventory(): JSX.Element {
           {data.total_dangling === 1 ? "" : "s"} · run {data.run_id}
         </p>
       )}
+
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {data?.critical_finding && (
         <AlertBanner

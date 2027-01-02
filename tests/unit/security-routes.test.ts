@@ -5,6 +5,8 @@ import {
   securityRoutes,
 } from "../../worker/modules/security/routes.ts";
 import { PaginationParamError } from "../../worker/pagination.ts";
+import { createTestDb } from "./helpers/sqlite-d1.ts";
+import { insertFindings, type SeedRow } from "./helpers/seed-findings.ts";
 
 // specs/017-security-dashboard: GET /inventory also live-fetches Turnstile
 // widgets (worker/modules/security/inventory.ts's listTurnstileWidgets),
@@ -26,6 +28,7 @@ interface FindingRow {
   evaluated_at: string;
 }
 
+// Seeds the real schema (tests/unit/helpers/sqlite-d1.ts) with the given findings.
 function createMockD1(
   seed: {
     sslTls: FindingRow[];
@@ -37,75 +40,24 @@ function createMockD1(
     minTls?: FindingRow[];
   },
 ): D1Database {
-  return {
-    prepare(sql: string) {
-      let bound: unknown[] = [];
-      const statement = {
-        bind(...args: unknown[]) {
-          bound = args;
-          return statement;
-        },
-        first<T>() {
-          if (
-            /SELECT run_id, evaluated_at FROM ssl_tls_findings ORDER BY evaluated_at DESC/i.test(
-              sql,
-            )
-          ) {
-            if (seed.sslTls.length === 0) return Promise.resolve(null);
-            const latest = [...seed.sslTls].sort((a, b) =>
-              b.evaluated_at.localeCompare(a.evaluated_at)
-            )[0];
-            return Promise.resolve(
-              { run_id: latest.run_id, evaluated_at: latest.evaluated_at } as unknown as T,
-            );
-          }
-          throw new Error(`Unhandled mock D1 first() call: ${sql}`);
-        },
-        all<T>() {
-          const runId = bound[0] as string;
-          if (/FROM ssl_tls_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: seed.sslTls.filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          if (/FROM dnssec_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: seed.dnssec.filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          if (/FROM waf_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: seed.waf.filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          if (/FROM rate_limiting_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: seed.rateLimiting.filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          if (/FROM bot_fight_mode_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: (seed.botFightMode ?? []).filter((r) =>
-                r.run_id === runId
-              ) as unknown as T[],
-            });
-          }
-          if (/FROM always_https_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: (seed.alwaysHttps ?? []).filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          if (/FROM min_tls_findings WHERE run_id = \?/i.test(sql)) {
-            return Promise.resolve({
-              results: (seed.minTls ?? []).filter((r) => r.run_id === runId) as unknown as T[],
-            });
-          }
-          throw new Error(`Unhandled mock D1 all() call: ${sql}`);
-        },
-      };
-      return statement;
-    },
-  } as unknown as D1Database;
+  const db = createTestDb();
+  const byKind: [string, FindingRow[] | undefined][] = [
+    ["ssl_tls", seed.sslTls],
+    ["dnssec", seed.dnssec],
+    ["waf", seed.waf],
+    ["rate_limiting", seed.rateLimiting],
+    ["bot_fight_mode", seed.botFightMode],
+    ["always_https", seed.alwaysHttps],
+    ["min_tls", seed.minTls],
+  ];
+  for (const [kind, rows] of byKind) {
+    for (const { run_id, evaluated_at, ...row } of rows ?? []) {
+      insertFindings(db, "security", kind, { runId: run_id, evaluatedAt: evaluated_at }, [
+        row as SeedRow,
+      ]);
+    }
+  }
+  return db.asD1();
 }
 
 function app(db: D1Database) {
@@ -131,8 +83,9 @@ function row(zoneId: string, status: string): FindingRow {
 // specs/017-security-dashboard FR-001/FR-002
 Deno.test("GET /inventory - assembles one row per zone, with overall_status the worst of its checks", async () => {
   const request = app(createMockD1({
-    sslTls: [row("zone-1", "safe"), row("zone-2", "safe")],
-    dnssec: [row("zone-1", "safe"), row("zone-2", "critical")],
+    // Only SSL/TLS can be critical (migration 0007); the other checks stop at warning.
+    sslTls: [row("zone-1", "safe"), row("zone-2", "critical")],
+    dnssec: [row("zone-1", "safe"), row("zone-2", "warning")],
     waf: [row("zone-1", "safe"), row("zone-2", "safe")],
     rateLimiting: [row("zone-1", "safe"), row("zone-2", "safe")],
   }));

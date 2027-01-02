@@ -4,6 +4,17 @@ import { requireRole } from "../../auth/access-jwt.ts";
 import { buildStorageInventory } from "./inventory.ts";
 import { evaluateBuckets, evaluateD1Databases, evaluateKvNamespaces } from "./evaluate.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import {
+  type LastRun,
+  latestNonFailedRun,
+  readStaleEntities,
+  staleOverlay,
+} from "../../state/reads.ts";
+import { findAuditSource } from "../audit/sources.ts";
+
+const BUCKET_SOURCE = findAuditSource("storage", "r2_bucket")!;
+const KV_SOURCE = findAuditSource("storage", "kv_namespace")!;
+const D1_SOURCE = findAuditSource("storage", "d1_database")!;
 import { type PageQuery, paginateArray, PaginationParamError } from "../../pagination.ts";
 import type { BucketEvaluation, D1DatabaseEvaluation, KvNamespaceEvaluation } from "./types.ts";
 
@@ -148,6 +159,7 @@ interface BucketFindingRow {
   bucket_name: string;
   status: string;
   reason: string;
+  stale_since?: string | null;
   custom_domain: string | null;
   bound_to_workers: string | null;
 }
@@ -157,6 +169,7 @@ interface KvFindingRow {
   title: string;
   status: string;
   reason: string;
+  stale_since?: string | null;
   bound_to_workers: string | null;
 }
 
@@ -165,6 +178,7 @@ interface D1FindingRow {
   name: string;
   status: string;
   reason: string;
+  stale_since?: string | null;
   bound_to_workers: string | null;
   num_tables: number | null;
   file_size: number | null;
@@ -197,33 +211,27 @@ function parseBoundToWorkers(json: string | null): string[] {
 // databases — so "did a run happen" is determined by taking the latest
 // evaluated_at across all three finding tables, not by assuming any one
 // of them always has at least one row.
-async function getLatestRun(env: Env): Promise<{ run_id: string; evaluated_at: string } | null> {
-  const [bucket, kv, d1] = await Promise.all([
-    env.DB.prepare(
-      `SELECT run_id, evaluated_at FROM r2_bucket_findings ORDER BY evaluated_at DESC LIMIT 1`,
-    )
-      .first<{ run_id: string; evaluated_at: string }>(),
-    env.DB.prepare(
-      `SELECT run_id, evaluated_at FROM kv_namespace_findings ORDER BY evaluated_at DESC LIMIT 1`,
-    ).first<{ run_id: string; evaluated_at: string }>(),
-    env.DB.prepare(
-      `SELECT run_id, evaluated_at FROM d1_database_findings ORDER BY evaluated_at DESC LIMIT 1`,
-    )
-      .first<{ run_id: string; evaluated_at: string }>(),
-  ]);
-
-  const candidates = [bucket, kv, d1].filter((c): c is { run_id: string; evaluated_at: string } =>
-    c !== null
+//
+// specs/029 US2: of each table, the latest run not recorded as failed.
+async function getLatestRun(
+  env: Env,
+): Promise<{ data: { run_id: string; evaluated_at: string } | null; last_run: LastRun | null }> {
+  const runs = await Promise.all(
+    [BUCKET_SOURCE, KV_SOURCE, D1_SOURCE].map((s) =>
+      latestNonFailedRun(env.DB, "storage", s.findingsTable)
+    ),
   );
-  if (candidates.length === 0) return null;
+  const candidates = runs.map((r) => r.data).filter((c) => c !== null);
   candidates.sort((a, b) => b.evaluated_at.localeCompare(a.evaluated_at));
-  return candidates[0];
+  return { data: candidates[0] ?? null, last_run: runs[0].last_run };
 }
 
 interface BucketOut {
   bucket_name: string;
   status: string;
   reason: string;
+  /** specs/029 FR-009: set when the status shown is the known one of a not-evaluated row. */
+  stale_since?: string | null;
   custom_domain: string | null;
   bound_to_workers: string[];
   bound_to: string;
@@ -233,6 +241,8 @@ interface KvOut {
   title: string;
   status: string;
   reason: string;
+  /** specs/029 FR-009: set when the status shown is the known one of a not-evaluated row. */
+  stale_since?: string | null;
   bound_to_workers: string[];
   bound_to: string;
 }
@@ -241,6 +251,8 @@ interface D1Out {
   name: string;
   status: string;
   reason: string;
+  /** specs/029 FR-009: set when the status shown is the known one of a not-evaluated row. */
+  stale_since?: string | null;
   bound_to_workers: string[];
   bound_to: string;
   num_tables: number | null;
@@ -282,6 +294,7 @@ export function buildStorageInventoryResponse(
   runId: string | null,
   evaluatedAt: string | null,
   query: StorageInventoryQuery,
+  lastRun: LastRun | null = null,
 ) {
   const buckets: BucketOut[] = bucketRows.map((b) => {
     const boundToWorkers = parseBoundToWorkers(b.bound_to_workers);
@@ -289,6 +302,7 @@ export function buildStorageInventoryResponse(
       bucket_name: b.bucket_name,
       status: b.status,
       reason: b.reason,
+      stale_since: b.stale_since ?? null,
       custom_domain: b.custom_domain,
       bound_to_workers: boundToWorkers,
       bound_to: boundToLabel(boundToWorkers),
@@ -301,6 +315,7 @@ export function buildStorageInventoryResponse(
       title: k.title,
       status: k.status,
       reason: k.reason,
+      stale_since: k.stale_since ?? null,
       bound_to_workers: boundToWorkers,
       bound_to: boundToLabel(boundToWorkers),
     };
@@ -312,6 +327,7 @@ export function buildStorageInventoryResponse(
       name: d.name,
       status: d.status,
       reason: d.reason,
+      stale_since: d.stale_since ?? null,
       bound_to_workers: boundToWorkers,
       bound_to: boundToLabel(boundToWorkers),
       num_tables: d.num_tables,
@@ -351,6 +367,7 @@ export function buildStorageInventoryResponse(
   return {
     run_id: runId,
     evaluated_at: evaluatedAt,
+    last_run: lastRun,
     total_resources: totalResources,
     total_exposed: totalExposed,
     critical_finding: criticalFinding,
@@ -385,24 +402,32 @@ storageRoutes.get("/inventory", async (c) => {
     },
   };
 
-  const latest = await getLatestRun(c.env);
+  const [{ data: latest, last_run }, staleBuckets, staleKv, staleD1] = await Promise.all([
+    getLatestRun(c.env),
+    readStaleEntities(c.env.DB, BUCKET_SOURCE),
+    readStaleEntities(c.env.DB, KV_SOURCE),
+    readStaleEntities(c.env.DB, D1_SOURCE),
+  ]);
 
   try {
     if (!latest) {
-      return c.json(buildStorageInventoryResponse([], [], [], null, null, query));
+      return c.json(buildStorageInventoryResponse([], [], [], null, null, query, last_run));
     }
 
-    const [{ results: bucketRows }, { results: kvRows }, { results: d1Rows }] = await Promise.all([
+    const [bucketResult, kvResult, d1Result] = await Promise.all([
       c.env.DB.prepare(
         `SELECT bucket_name, status, reason, custom_domain, bound_to_workers FROM r2_bucket_findings WHERE run_id = ? ORDER BY bucket_name`,
-      ).bind(latest.run_id).all<BucketFindingRow>(),
+      ).bind(latest.run_id).all<BucketFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT namespace_id, title, status, reason, bound_to_workers FROM kv_namespace_findings WHERE run_id = ? ORDER BY title`,
-      ).bind(latest.run_id).all<KvFindingRow>(),
+      ).bind(latest.run_id).all<KvFindingRow & Record<string, unknown>>(),
       c.env.DB.prepare(
         `SELECT database_uuid, name, status, reason, bound_to_workers, num_tables, file_size FROM d1_database_findings WHERE run_id = ? ORDER BY name`,
-      ).bind(latest.run_id).all<D1FindingRow>(),
+      ).bind(latest.run_id).all<D1FindingRow & Record<string, unknown>>(),
     ]);
+    const bucketRows = staleOverlay(BUCKET_SOURCE, bucketResult.results, staleBuckets);
+    const kvRows = staleOverlay(KV_SOURCE, kvResult.results, staleKv);
+    const d1Rows = staleOverlay(D1_SOURCE, d1Result.results, staleD1);
 
     return c.json(
       buildStorageInventoryResponse(
@@ -412,6 +437,7 @@ storageRoutes.get("/inventory", async (c) => {
         latest.run_id,
         latest.evaluated_at,
         query,
+        last_run,
       ),
     );
   } catch (err) {

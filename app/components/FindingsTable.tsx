@@ -3,6 +3,7 @@ import type { JSX, KeyboardEvent, ReactNode } from "react";
 import { type ExposureStatus, ExposureStatusBadge } from "./ExposureStatusBadge.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { LoadingSkeleton } from "./LoadingSkeleton.tsx";
+import { StaleMarker } from "./StaleState.tsx";
 
 export interface FindingsTableColumn<Row> {
   key: string;
@@ -15,6 +16,9 @@ export interface FindingsTableColumn<Row> {
 export interface FindingsTableRow<Row> {
   id: string;
   status: ExposureStatus;
+  // specs/029 FR-009: set when `status` is the known status of a row the shown run could not
+  // evaluate; shown under the status badge.
+  staleSince?: string | null;
   data: Row;
   detail?: ReactNode;
 }
@@ -361,6 +365,7 @@ export function FindingsTable<Row>(
                         status={row.status}
                         label={statusBadgeLabel?.(row.data)}
                       />
+                      <StaleMarker since={row.staleSince} />
                     </div>
                   )}
                   {columns.map((c) => (
@@ -382,6 +387,7 @@ export function FindingsTable<Row>(
                         status={row.status}
                         label={statusBadgeLabel?.(row.data)}
                       />
+                      <StaleMarker since={row.staleSince} />
                     </div>
                   )}
                   <div style={{ width: 24, flex: "none", textAlign: "center" }}>

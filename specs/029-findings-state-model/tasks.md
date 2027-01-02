@@ -236,7 +236,7 @@ return the same answers as today's code on gap-free data and read at most ~10× 
       is not a change (owner decision); a cutoff older than 90 days returns `effective_since`
 - [x] T033 [P] [US3] Add equivalence tests to `tests/unit/audit-trend.test.ts`: backwards replay
       from `entity_state` equals today's forward replay on gap-free data for 14 days
-- [ ] T034 [P] [US3] (moved to PR 3, see note below) Add tests to `tests/unit/audit-summary.test.ts` and
+- [x] T034 [P] [US3] (moved to PR 3, see note below) Add tests to `tests/unit/audit-summary.test.ts` and
       `tests/unit/module-badge-counts.test.ts`: counts come from `entity_state` and agree with the
       inbox total (FR-010)
 - [x] T035 [P] [US3] Add `tests/unit/state-reads-bounded.test.ts`: run the new queries with
@@ -252,7 +252,7 @@ return the same answers as today's code on gap-free data and read at most ~10× 
       `worker/modules/audit/routes.ts`
 - [x] T038 [US3] Rewrite `worker/modules/audit/trend.ts` to replay `status_changes` of the window
       backwards from `entity_state`
-- [ ] T039 [US3] (moved to PR 3, see note below) Rewrite `worker/modules/audit/summary.ts` and the module badge counts to count
+- [x] T039 [US3] (moved to PR 3, see note below) Rewrite `worker/modules/audit/summary.ts` and the module badge counts to count
       `entity_state` (skip `gone_at IS NOT NULL`)
 - [x] T040 [US3] Check the digest in `scheduled()` (`worker/index.ts`) uses the new reads; extend
       `tests/unit/audit-digest.test.ts`
@@ -275,30 +275,37 @@ as `changedSince`, `stateAndChangesSince` and `effectiveSince` (90 days, the ret
 
 ### Tests for User Story 2 (display)
 
-- [ ] T041 [P] [US2] Add tests to `tests/unit/*-inventory.test.ts` (exposure, dns, zero-trust,
+- [x] T041 [P] [US2] Add tests to `tests/unit/*-inventory.test.ts` (exposure, dns, zero-trust,
       pages, storage, security): inventory data comes from the latest non-failed run, response has
       `last_run`, `not_evaluated` rows with a known status show it with `stale_since`;
       never-evaluated rows stay `not_evaluated`
-- [ ] T042 [P] [US2] Add Playwright coverage in `tests/e2e/dns-inventory.spec.ts` and
+- [x] T042 [P] [US2] Add Playwright coverage in `tests/e2e/dns-inventory.spec.ts` and
       `tests/e2e/overview.spec.ts`: a stale row shows its known status and "stale since"; a failed
       last run shows a notice with the time of the data shown; the inbox shows `current_status` and
       the inbox and Overview counts agree
 
 ### Implementation for User Story 2 (display)
 
-- [ ] T043 [US2] Add `latestNonFailedRun(db, module)` and `staleOverlay(rows, knownState)` to
+- [x] T043 [US2] Add `latestNonFailedRun(db, module)` and `staleOverlay(rows, knownState)` to
       `worker/state/reads.ts`
-- [ ] T044 [US2] Use them in every module's inventory code (`worker/modules/*/inventory.ts` and
+- [x] T044 [US2] Use them in every module's inventory code (`worker/modules/*/inventory.ts` and
       `routes.ts`) and add `last_run` and per-row `stale_since` (contracts/api.md)
-- [ ] T045 [P] [US2] Add a shared stale marker and a "last run failed" notice component in
+- [x] T045 [P] [US2] Add a shared stale marker and a "last run failed" notice component in
       `app/components/` and use them in `app/pages/ExposureInventory.tsx`, `DnsInventory.tsx`,
       `ZeroTrustInventory.tsx`, `PagesInventory.tsx`, `StorageInventory.tsx`,
       `SecurityPostureInventory.tsx`
-- [ ] T046 [P] [US2] Show `current_status` (and `status_changed_at` when set) in the inbox in
+- [x] T046 [P] [US2] Show `current_status` (and `status_changed_at` when set) in the inbox in
       `app/pages/AuditInventory.tsx` and on `app/pages/OverviewPage.tsx`
-- [ ] T047 [US2] Update the e2e fixtures in `tests/e2e/fixtures.ts` for the new fields
+- [x] T047 [US2] Update the e2e fixtures in `tests/e2e/fixtures.ts` for the new fields
 
 **Checkpoint**: PR 3 complete — open the PR (Refs #585).
+
+**Note (owner decision, 2027-01-02)**: PR 4 (#592) shipped first, with the "gone" rule built but not
+scheduled until the inventories read every page (#593). Until then the summary and the module badges
+count only entities seen in the last 90 days (T039); #593 replaces that window with `gone_at IS NULL`.
+T043 ships `inventoryState()` as well, the two reads a route needs for one source. T046: the inbox
+already showed `current_status` since PR 1; PR 3 adds the time of an in-place change to the Overview.
+The worker detail page (`getWorkerHostnames`) still reads the table's latest run.
 
 ---
 

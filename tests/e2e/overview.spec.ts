@@ -583,3 +583,27 @@ test("US3 — a trend-fetch failure degrades gracefully, without blocking the re
   // endpoint failing.
   await expect(page.getByText("api-gateway.acct.workers.dev").first()).toBeVisible();
 });
+
+test("specs/029 — an alert shows its current severity and when it changed in place", async ({ page }) => {
+  await page.route("**/api/audit/alerts*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...MOCK_ALERTS,
+        alerts: [{
+          ...MOCK_ALERTS.alerts[1],
+          current_status: "critical",
+          status_changed_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        }],
+        pagination: { page: 1, page_size: 5, total: 1, total_pages: 1 },
+      }),
+    }));
+  await page.goto("/app");
+
+  const alertRow = page.getByTestId("finding-row-a2");
+  await expect(alertRow.getByText("CRITICAL", { exact: true })).toBeVisible();
+  await expect(alertRow.getByTestId("alert-status-changed")).toHaveText(
+    " · warning → critical 2h ago",
+  );
+});

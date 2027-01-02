@@ -8,6 +8,7 @@ import {
   type FindingsTableRow,
 } from "../components/FindingsTable.tsx";
 import { AlertBanner } from "../components/AlertBanner.tsx";
+import { type LastRun, LastRunNotice } from "../components/StaleState.tsx";
 import { RescanButton } from "../components/RescanButton.tsx";
 import { useRescan } from "../lib/use-rescan.ts";
 import { formatRelativeTime } from "../lib/format-relative-time.ts";
@@ -40,6 +41,8 @@ interface ProjectRow {
   health_status: ExposureStatus;
   health_reason: string;
   deployment: { deployment_id: string | null } | null;
+  // specs/029: the health status is the subdomain check's; absent from older API versions.
+  subdomain?: { stale_since?: string | null };
 }
 
 interface PaginationEnvelope {
@@ -52,6 +55,7 @@ interface PaginationEnvelope {
 interface PagesInventoryResponse {
   run_id: string | null;
   evaluated_at: string | null;
+  last_run?: LastRun | null;
   critical_finding: { project_name: string; reason: string } | null;
   projects: ProjectRow[];
   projects_pagination: PaginationEnvelope;
@@ -301,6 +305,7 @@ export function PagesInventory(): JSX.Element {
     ? data.projects.map((p) => ({
       id: p.project_name,
       status: p.health_status,
+      staleSince: p.subdomain?.stale_since,
       data: {
         project_name: p.project_name,
         production_domain: p.production_domain,
@@ -355,6 +360,8 @@ export function PagesInventory(): JSX.Element {
           · run {data.run_id}
         </p>
       )}
+
+      {data && <LastRunNotice lastRun={data.last_run} evaluatedAt={data.evaluated_at} />}
 
       {criticalFinding && (
         <AlertBanner

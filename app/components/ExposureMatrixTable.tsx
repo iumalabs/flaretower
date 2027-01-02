@@ -5,12 +5,15 @@ import { EmptyState } from "./EmptyState.tsx";
 import { LoadingSkeleton } from "./LoadingSkeleton.tsx";
 import { RoutePolicy, type RoutePolicyData } from "./RoutePolicy.tsx";
 import { SECTION_HEADING_STYLE } from "../lib/section-heading-style.ts";
+import { StaleMarker } from "./StaleState.tsx";
 
 export interface HostnameFinding {
   hostname: string;
   kind: string;
   status: ExposureStatus;
   reason: string;
+  // specs/029 FR-009: absent from older API versions.
+  stale_since?: string | null;
 }
 
 // data-model.md — one cell per entry-point type (custom domain / workers.dev /
@@ -126,8 +129,18 @@ function EntryPointBadge({ cell, label }: { cell: EntryPointCell; label: string 
           {cell.hostnames.length} {label}
         </span>
       )}
+      <StaleMarker since={cellStaleSince(cell)} />
     </div>
   );
+}
+
+// The earliest stale_since among the cell's hostnames at the status the cell shows.
+function cellStaleSince(cell: EntryPointCell): string | null {
+  const since = cell.hostnames
+    .filter((h) => h.status === cell.status && h.stale_since)
+    .map((h) => h.stale_since!)
+    .sort();
+  return since[0] ?? null;
 }
 
 function activateOnKey(onActivate: () => void) {

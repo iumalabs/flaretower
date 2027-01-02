@@ -2,146 +2,7 @@ import { assertEquals } from "@std/assert";
 import { Hono } from "hono";
 import { dnsRoutes, runDnsEvaluation } from "../../worker/modules/dns/routes.ts";
 
-// A stateful in-memory D1 stand-in: INSERT statements commit straight into
-// the relevant in-memory table on bind() (routes.ts always immediately
-// db.batch()es what it prepares, with no interleaved reads), and the SELECT
-// shapes routes.ts actually issues are pattern-matched below. This is
-// deliberately narrower than a real D1 — it only needs to support what
-// worker/modules/dns/routes.ts sends it.
-interface FindingRecord {
-  zone_name: string;
-  record_name: string;
-  record_type: string;
-  content: string;
-  proxy_capable: number;
-  proxied: number | null;
-  ttl: number | null;
-  status: string;
-  reason: string;
-  evaluated_at: string;
-  run_id: string;
-  run_trigger: string;
-}
-
-function createMockD1(): D1Database {
-  const dnsFindings: FindingRecord[] = [];
-
-  function prepare(sql: string) {
-    let bound: unknown[] = [];
-    const statement = {
-      bind(...args: unknown[]) {
-        bound = args;
-        if (/INSERT INTO dns_findings/i.test(sql)) {
-          const [
-            ,
-            zone_name,
-            record_name,
-            record_type,
-            content,
-            proxy_capable,
-            proxied,
-            ttl,
-            status,
-            reason,
-            evaluated_at,
-            run_id,
-            run_trigger,
-          ] = args as [
-            string,
-            string,
-            string,
-            string,
-            string,
-            number,
-            number | null,
-            number | null,
-            string,
-            string,
-            string,
-            string,
-            string,
-          ];
-          dnsFindings.push({
-            zone_name,
-            record_name,
-            record_type,
-            content,
-            proxy_capable,
-            proxied,
-            ttl,
-            status,
-            reason,
-            evaluated_at,
-            run_id,
-            run_trigger,
-          });
-        }
-        // dns_alerts inserts aren't relevant to this test — dropped.
-        return statement;
-      },
-      all<T>() {
-        if (/run_id = \(SELECT run_id FROM dns_findings/i.test(sql)) {
-          if (dnsFindings.length === 0) return Promise.resolve({ results: [] as T[] });
-          const latestRunId = [...dnsFindings].sort((a, b) =>
-            b.evaluated_at.localeCompare(a.evaluated_at)
-          )[0].run_id;
-          return Promise.resolve({
-            results: dnsFindings.filter((r) => r.run_id === latestRunId) as unknown as T[],
-          });
-        }
-        if (/FROM dns_findings WHERE run_id = \?/i.test(sql)) {
-          const runId = bound[0];
-          // Real D1 honors this query's own `ORDER BY zone_name, record_name,
-          // record_type` — sorted here too, since buildDnsInventoryResponse
-          // (routes.ts) relies on row order to pick its default zone.
-          const results = dnsFindings
-            .filter((r) => r.run_id === runId)
-            .sort((a, b) =>
-              a.zone_name.localeCompare(b.zone_name) ||
-              a.record_name.localeCompare(b.record_name) ||
-              a.record_type.localeCompare(b.record_type)
-            );
-          return Promise.resolve({ results: results as unknown as T[] });
-        }
-        return Promise.resolve({ results: [] as T[] });
-      },
-      first<T>() {
-        if (/SELECT run_id, evaluated_at FROM dns_findings/i.test(sql)) {
-          if (dnsFindings.length === 0) return Promise.resolve(null);
-          const latest = [...dnsFindings].sort((a, b) =>
-            b.evaluated_at.localeCompare(a.evaluated_at)
-          )[0];
-          return Promise.resolve(
-            { run_id: latest.run_id, evaluated_at: latest.evaluated_at } as unknown as T,
-          );
-        }
-        return Promise.resolve(null);
-      },
-      run() {
-        return Promise.resolve({} as D1Result);
-      },
-    };
-    return statement;
-  }
-
-  return {
-    prepare,
-    // issue #470 — getPreviousDnsStatuses/getOpenDnsAlerts now read through
-    // a withSession("first-primary") reader (routes.ts's
-    // previousStatusReader), not env.DB.prepare directly. This mock has no
-    // real replica to route around, so its session just shares the same
-    // `prepare` — sufficient for these tests, which only care that the read
-    // still sees every previously-inserted row.
-    withSession(_constraint: string) {
-      return { prepare };
-    },
-    batch(statements: unknown[]) {
-      // Each statement already committed its row on bind() above — batch()
-      // just needs to resolve with one result per statement.
-      return Promise.resolve(statements.map(() => ({} as D1Result)));
-    },
-  } as unknown as D1Database;
-}
+import { createTestDb } from "./helpers/sqlite-d1.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -170,7 +31,7 @@ function withMockFetch<T>(handlers: Array<[string, () => Response]>, fn: () => P
 }
 
 Deno.test("GET /inventory - a zone with zero DNS records still appears, with an empty record list (T026)", async () => {
-  const db = createMockD1();
+  const db = createTestDb().asD1();
   const env = { DB: db, CF_ACCOUNT_ID: "acct-1", CF_API_TOKEN: "fake-token" };
 
   await withMockFetch(
@@ -242,7 +103,7 @@ Deno.test("GET /inventory - a zone with zero DNS records still appears, with an 
 });
 
 Deno.test("GET /inventory - the zone query param selects which zone's records are returned/paginated", async () => {
-  const db = createMockD1();
+  const db = createTestDb().asD1();
   const env = { DB: db, CF_ACCOUNT_ID: "acct-1", CF_API_TOKEN: "fake-token" };
 
   await withMockFetch(
@@ -304,7 +165,7 @@ Deno.test("GET /inventory - the zone query param selects which zone's records ar
 });
 
 Deno.test("GET /inventory - issue #504: status_counts reflects the whole zone, not just the current page", async () => {
-  const db = createMockD1();
+  const db = createTestDb().asD1();
   const env = { DB: db, CF_ACCOUNT_ID: "acct-1", CF_API_TOKEN: "fake-token" };
 
   await withMockFetch(
@@ -363,7 +224,7 @@ Deno.test("GET /inventory - issue #504: status_counts reflects the whole zone, n
 });
 
 Deno.test("GET /inventory - an invalid page_size returns 400, not a silent fallback", async () => {
-  const db = createMockD1();
+  const db = createTestDb().asD1();
   const app = new Hono<{ Bindings: { DB: D1Database } }>();
   app.route("/", dnsRoutes);
   const res = await app.request("/inventory?page_size=0", {}, { DB: db });

@@ -5,6 +5,10 @@ import { buildWorkerInventory, listAccessApplications } from "./inventory.ts";
 import { evaluateInventory } from "./evaluate.ts";
 import type { WorkerEvaluation } from "./types.ts";
 import { recordRun, type RunOutcome } from "../../state/record-run.ts";
+import { inventoryState, staleOverlay } from "../../state/reads.ts";
+import { findAuditSource } from "../audit/sources.ts";
+
+const EXPOSURE_SOURCE = findAuditSource("exposure", "hostname")!;
 
 interface Env {
   DB: D1Database;
@@ -190,21 +194,21 @@ export async function getWorkerHostnames(
 }
 
 exposureRoutes.get("/inventory", async (c) => {
-  const latest = await c.env.DB.prepare(
-    `SELECT run_id, evaluated_at FROM exposure_findings ORDER BY evaluated_at DESC LIMIT 1`,
-  ).first<{ run_id: string; evaluated_at: string }>();
+  // specs/029 US2: the latest run not recorded as failed, with stale rows showing their known status.
+  const { data: latest, last_run, stale } = await inventoryState(c.env.DB, EXPOSURE_SOURCE);
 
   if (!latest) {
-    return c.json({ run_id: null, evaluated_at: null, workers: [] });
+    return c.json({ run_id: null, evaluated_at: null, last_run, workers: [] });
   }
 
-  const { results: rows } = await c.env.DB.prepare(
+  const { results } = await c.env.DB.prepare(
     `SELECT worker_name, hostname, hostname_kind, status, reason
      FROM exposure_findings WHERE run_id = ?
      ORDER BY worker_name, hostname`,
-  ).bind(latest.run_id).all<FindingRow>();
+  ).bind(latest.run_id).all<FindingRow & Record<string, unknown>>();
+  const rows = staleOverlay(EXPOSURE_SOURCE, results, stale);
 
-  const byWorker = new Map<string, FindingRow[]>();
+  const byWorker = new Map<string, typeof rows>();
   for (const row of rows) {
     // Ensures the worker key exists even when its only row is the
     // no-hostnames marker — the marker itself is never surfaced as a
@@ -218,6 +222,7 @@ exposureRoutes.get("/inventory", async (c) => {
   return c.json({
     run_id: latest.run_id,
     evaluated_at: latest.evaluated_at,
+    last_run,
     workers: Array.from(byWorker.entries()).map(([worker_name, hostnames]) => ({
       worker_name,
       hostnames: hostnames.map((h) => ({
@@ -225,6 +230,7 @@ exposureRoutes.get("/inventory", async (c) => {
         kind: h.hostname_kind,
         status: h.status,
         reason: h.reason,
+        stale_since: h.stale_since,
       })),
     })),
   });

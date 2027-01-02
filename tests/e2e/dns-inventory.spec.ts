@@ -590,3 +590,47 @@ test("re-scan failure leaves existing data untouched and shows an inline error (
   await expect(page.getByRole("button", { name: "Re-scan" })).toBeEnabled();
   await expect(page.getByText("old-blog.example.com").first()).toBeVisible();
 });
+
+test("specs/029 US2 — a stale record shows its known status and 'stale since'; a failed last run shows a notice", async ({ page }) => {
+  const staleSince = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  await page.unroute("**/api/dns/inventory*");
+  await page.route("**/api/dns/inventory*", (route) => {
+    const body = mockDnsResponse(MOCK_ZONES, new URL(route.request().url()));
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...body,
+        evaluated_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        last_run: {
+          run_id: "run-2",
+          evaluated_at: new Date(Date.now() - 3_600_000).toISOString(),
+          outcome: "failed",
+        },
+        records: body.records.map((r) =>
+          r.record_name === "api.example.com"
+            ? { ...r, stale_since: staleSince }
+            : { ...r, stale_since: null }
+        ),
+      }),
+    });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "DNS" }).click();
+
+  const notice = page.getByTestId("last-run-failed-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("The latest run (1h ago) failed");
+  await expect(notice).toContainText("last successful run, 2h ago");
+
+  const stale = row(page, "example.com", "A", "api.example.com", "203.0.113.10");
+  await expect(stale.getByText("WARNING")).toBeVisible();
+  await expect(stale.getByTestId("stale-marker")).toHaveText("stale since 3h ago");
+  const fresh = row(page, "example.com", "MX", "example.com", "10 mail.example.com");
+  await expect(fresh.getByTestId("stale-marker")).toHaveCount(0);
+});
+
+test("specs/029 US2 — no notice when the last run did not fail", async ({ page }) => {
+  await expect(row(page, "example.com", "MX", "example.com", "10 mail.example.com")).toBeVisible();
+  await expect(page.getByTestId("last-run-failed-notice")).toHaveCount(0);
+});
